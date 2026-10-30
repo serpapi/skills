@@ -1,6 +1,6 @@
 # Contributing
 
-This repository contains the setup and search skills plus tools for validating their instructions. Read [AGENTS.md](AGENTS.md) for editing rules and the repository map. For installing and using the skills, follow the [README](README.md).
+This repository contains the setup, search, and extract skills plus tools for validating their instructions. Read [AGENTS.md](AGENTS.md) for editing rules and the repository map. For installing and using the skills, follow the [README](README.md).
 
 ## Local development
 
@@ -62,7 +62,7 @@ The tests in [tests/](tests/) cover different boundaries:
 
 - `test_setup_credentials.py` exercises private-file permissions, hidden input, exact key storage, overwrite handling, concurrent writers, symlinks, Git worktrees, and shell tracing with synthetic keys.
 - `test_setup_requests.py` executes the documented cURL and credential-loading snippets with mocked commands, tests the CLI verification filter, and checks PowerShell syntax, HTTP, API, JSON, and cleanup behavior. Native Windows also tests the credential helper's DPAPI round trip, rejected input, cancellation, overwrite refusal, and junction refusal. POSIX cURL still requires the documented JSON inspection after transport success.
-- `test_skill_recipes.py` copies both skill folders into an isolated directory, checks that their links stay within the bundle, and exercises parallel request failures, cleanup, and Maps extraction. Flights extraction is covered in `test_documentation_checks.py`.
+- `test_skill_recipes.py` copies all skill folders into an isolated directory, checks that their links stay within the bundle, and exercises parallel request failures, cleanup, and Maps extraction. Flights extraction is covered in `test_documentation_checks.py`.
 - `test_documentation_checks.py` and `test_checker_resilience.py` test malformed documentation, request validation, response paths, catalog refresh behavior, live-response assertions, and partial upstream failures.
 
 Host jq tests do not establish the behavior of the CLI's embedded evaluator. Copying skill folders does not exercise an IDE's loader or register an MCP server. Verify those changes in the affected client and record the result in your PR. Syntax checks do not validate every prose instruction, dynamic token, parameter combination, or engine's live availability.
@@ -121,7 +121,7 @@ Only the live job receives `${{ secrets.SERPAPI_KEY }}`. Static and platform che
 | Weekly schedule | All checks, Mondays at 09:00 UTC. |
 | Manual run | Static and platform checks; live checks follow the input above. |
 
-Watched paths include README, AGENTS, CONTRIBUTING, both skill folders, `scripts/`, `tests/`, `pyproject.toml`, `uv.lock`, and the workflow itself.
+Watched paths include README, AGENTS, CONTRIBUTING, all skill folders, `scripts/`, `tests/`, `pyproject.toml`, `uv.lock`, and the workflow itself.
 
 The `static` matrix runs regression tests, catalog/API contracts, and Markdown syntax/link checks independently on Ubuntu. It requires jq for regression tests and PowerShell for the document check. The `platform-credentials` matrix runs credential and request tests on macOS and Windows; Windows explicitly requires PowerShell. The `live` job runs on Ubuntu with the repository key. All jobs use Python 3.12 and `uv sync --locked`.
 
@@ -129,6 +129,6 @@ Matrix fail-fast is disabled so one failure does not hide other results. A newer
 
 ## Submitting a change
 
-Keep both skill folders self-contained and preserve their relative references. Follow the size and content rules in AGENTS.md. For simple wording changes, run the document checker; for scripts, request examples, or credential changes, run the affected behavioral tests. Run catalog or live checks when the changed claim needs that evidence.
+Keep all skill folders self-contained and preserve their relative references. Follow the size and content rules in AGENTS.md. For simple wording changes, run the document checker; for scripts, request examples, or credential changes, run the affected behavioral tests. Run catalog or live checks when the changed claim needs that evidence.
 
 Describe the resulting behavior and the checks you ran in the PR. Include skipped platforms, unavailable tools, unresolved external-link warnings, and any manual client verification. Use tests that exercise behavior or failure handling; avoid assertions that only repeat the wording of a document or workflow.
