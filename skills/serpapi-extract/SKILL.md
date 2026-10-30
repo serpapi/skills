@@ -20,9 +20,9 @@ For CLI and cURL, translate the same engine parameters using the [CLI](../serpap
 | Discover site URLs from links and sitemaps | `map` | `urls` |
 | Follow links and extract multiple pages on the same site | `crawl` | `pages` |
 
-Use `mode=scrape` with `output=md` when only the page content is needed in Markdown. Use `output=json` for parsed data such as JSON-LD, Open Graph, page metadata, links, and images.
+Use `mode=scrape` with `output=md` for page content, and `output=json` for structured data. JSON `markdown` is [capped at 50,000 characters](https://serpapi.com/extract-markdown-output) per page. At that length, treat it as potentially truncated and retrieve the affected page with `mode=scrape` and `output=md` before treating it as complete.
 
-For map and crawl tasks, use JSON to process the discovered URLs or individual page results. Set a crawl's `max_pages` to fit the task, counting the starting page. Each successfully extracted uncached page consumes one credit.
+Use JSON for structured map and crawl results. With `output=md`, map returns a URL list and crawl returns each page's Markdown under its URL. Set a crawl's `max_pages` to fit the task, counting the starting page. Each successfully extracted uncached page consumes one credit.
 
 ## Use results
 
