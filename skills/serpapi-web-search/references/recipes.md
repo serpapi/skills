@@ -1,35 +1,35 @@
 # Search recipes
 
-Run these requests through the route verified by `serpapi-setup`. The JSON objects are engine parameters: place them inside MCP `params`, translate them to CLI `name=value` arguments, or to cURL `--data-urlencode` arguments using the setup guide. CLI-only examples apply when CLI was selected; they are not a reason to install it or change routes.
+Run these requests through the route verified by `serpapi-setup`. The JSON objects below describe request parameters, not the response format. Set `output=md` for agent searches. Place parameters inside MCP `params`, translate them to CLI `name=value` arguments, or to cURL `--data-urlencode` arguments using the setup guide. Use CLI examples only when that route was selected.
 
 ## Nonstandard inputs
 
 ```json
-{"engine":"youtube","search_query":"machine learning tutorial"}
+{"engine":"youtube","search_query":"machine learning tutorial","output":"md"}
 ```
 
 ```json
-{"engine":"amazon","k":"wireless headphones"}
+{"engine":"amazon","k":"wireless headphones","output":"md"}
 ```
 
 ```json
-{"engine":"ebay","_nkw":"vintage watch"}
+{"engine":"ebay","_nkw":"vintage watch","output":"md"}
 ```
 
-These return `video_results`, `organic_results`, and `organic_results`, respectively. For other engines, use the [engine index](engines.md).
+Their result sections correspond to `video_results`, `organic_results`, and `organic_results`, respectively. For other engines, use the [engine index](engines.md).
 
 ## Filter before retaining results
 
-In any route, `json_restrictor` selects fields on the server. Retain the result fields needed by the task plus metadata required for pagination, diagnosis, or archive access.
+In any route, `json_restrictor` filters the response before Markdown rendering. Select the sections relevant to the task and retain `error` for failure checks.
 
 ```json
-{"engine":"google_light","q":"coffee","json_restrictor":"organic_results[0:5].title,organic_results[0:5].link,organic_results[0:5].snippet"}
+{"engine":"google_light","q":"coffee","output":"md","json_restrictor":"organic_results[0:5].title,organic_results[0:5].link,organic_results[0:5].snippet,error"}
 ```
 
-In CLI sessions, combine `--fields` with the embedded jq processor:
+In CLI sessions, use `--fields` with Markdown output:
 
 ```bash
-serpapi search engine=google_light q=coffee --fields 'organic_results[0:5]' --jq '[.organic_results[] | {title, link, snippet}]'
+serpapi search engine=google_light q=coffee output=md --fields 'organic_results[0:5],error'
 ```
 
 For cURL, retain the setup guide's stdin/file authentication. Add `json_restrictor` to that request; do not put the key in command arguments or install jq for a cURL-only setup.
@@ -37,39 +37,39 @@ For cURL, retain the setup guide's stdin/file authentication. Add `json_restrict
 ## Find a business, then read its reviews
 
 ```json
-{"engine":"google_maps","type":"search","q":"The French Laundry Yountville California"}
+{"engine":"google_maps","type":"search","q":"The French Laundry Yountville California","output":"md"}
 ```
 
-Inspect `place_results` and `local_results`, select the matching business, and retain its `data_id`. Use that value in the next request:
+Select the matching business and follow its SerpApi reviews link with `output=md`. A reviews request uses the identifier from that link:
 
 ```json
-{"engine":"google_maps_reviews","data_id":"<selected business data_id>","sort_by":"newestFirst"}
+{"engine":"google_maps_reviews","data_id":"<selected business data_id>","sort_by":"newestFirst","output":"md"}
 ```
 
-For CLI extraction, handle either Maps response before selecting an entry:
+For code that needs structured business records, request JSON explicitly and handle either Maps result section:
 
 ```bash
-serpapi search engine=google_maps type=search q='The French Laundry Yountville California' --jq '(if .place_results then [.place_results] else (.local_results // []) end) | map({title, address, phone, rating, reviews, data_id})'
+serpapi search engine=google_maps type=search q='The French Laundry Yountville California' output=json --jq '(if .place_results then [.place_results] else (.local_results // []) end) | map({title, address, phone, rating, reviews, data_id})'
 ```
 
-## Follow an AI Overview token immediately
+## Follow an AI Overview link immediately
 
 ```json
-{"engine":"google","q":"what is serpapi"}
+{"engine":"google","q":"what is serpapi","output":"md"}
 ```
 
-Inspect `ai_overview`. Use an included answer directly. When it contains `page_token`, pass it immediately to `google_ai_overview`; the token expires within one minute. If neither an overview nor a token is returned, report its absence. See the [official token flow](https://serpapi.com/google-ai-overview-api).
+Use an included overview directly. If the response provides a SerpApi continuation link, pass its `page_token` immediately to `google_ai_overview`; the token expires within one minute. If neither an overview nor a continuation link is returned, report its absence. See the [official token flow](https://serpapi.com/google-ai-overview-api).
 
 ```json
-{"engine":"google_ai_overview","page_token":"<ai_overview.page_token>"}
+{"engine":"google_ai_overview","page_token":"<page_token from continuation link>","output":"md"}
 ```
 
 ## Extract both flight groups
 
-Use a future outbound date. In a CLI session:
+Use `output=md` for agent flight comparisons and a future outbound date. For code that needs numeric prices, request JSON explicitly and combine both flight groups:
 
 ```bash
-serpapi search engine=google_flights departure_id=JFK arrival_id=LAX outbound_date=YYYY-MM-DD type=2 --jq '((.best_flights // []) + (.other_flights // [])) | map({price, airline: .flights[0].airline})'
+serpapi search engine=google_flights departure_id=JFK arrival_id=LAX outbound_date=YYYY-MM-DD type=2 output=json --jq '((.best_flights // []) + (.other_flights // [])) | map({price, airline: .flights[0].airline})'
 ```
 
 ## Combine independent searches within a budget
@@ -83,9 +83,9 @@ Use the host's parallel tool support when available and inspect every result. Fo
   umask 077
   serpapi_run_dir="$(mktemp -d "${TMPDIR:-/tmp}/serpapi-research.XXXXXX")" || exit 1
   trap 'rm -rf -- "$serpapi_run_dir"' EXIT
-  serpapi search engine=google_finance q='AAPL:NASDAQ' --jq '{summary}' > "$serpapi_run_dir/finance.json" &
+  serpapi search engine=google_finance q='AAPL:NASDAQ' output=md --fields summary,error > "$serpapi_run_dir/finance.md" &
   serpapi_finance_pid=$!
-  serpapi search engine=google_news_light q='Apple earnings' --jq '{news_results}' > "$serpapi_run_dir/news.json" &
+  serpapi search engine=google_news_light q='Apple earnings' output=md --fields news_results,error > "$serpapi_run_dir/news.md" &
   serpapi_news_pid=$!
   serpapi_failed=0
   wait "$serpapi_finance_pid" || serpapi_failed=1
@@ -95,10 +95,10 @@ Use the host's parallel tool support when available and inspect every result. Fo
     exit 1
   fi
   printf 'Finance response:\n'
-  cat "$serpapi_run_dir/finance.json"
+  cat "$serpapi_run_dir/finance.md"
   printf '\nNews response:\n'
-  cat "$serpapi_run_dir/news.json"
+  cat "$serpapi_run_dir/news.md"
 )
 ```
 
-Extract findings after each request. Keep the source URL, relevant fields, and search ID when available, so later reasoning does not depend on raw responses remaining in context.
+Keep source URLs and relevant findings after each request so later reasoning does not depend on raw responses remaining in context.

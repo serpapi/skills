@@ -18,11 +18,15 @@ def render_catalog(existing, docs):
     for name, doc in sorted(docs.items()):
         group = name.split("_", 1)[0].title()
         groups.setdefault(group, []).append(doc)
-    lines = ["# SerpApi engine catalog", "", f"Complete list of {len(docs)} SerpApi search engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.", "", "Links, required inputs, and counts are refreshed from official docs by `scripts/refresh_engine_catalog.py` in the source repository. Descriptions and result mappings are curated."]
+    lines = ["# SerpApi engine catalog", "", f"Snapshot of {len(docs)} SerpApi engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.", "", "Links, required inputs, and counts are refreshed from official docs by `scripts/refresh_engine_catalog.py` in the source repository. Descriptions and result mappings are curated. Discover newer engines through [the live documentation index](https://serpapi.com/llms.txt)."]
     for group, engines in groups.items():
-        lines += ["", f"## {group} ({len(engines)} engines)", "", "| Engine | Description | Required inputs |", "|---|---|---|"]
+        count = len(engines)
+        lines += ["", f"## {group} ({count} {'engine' if count == 1 else 'engines'})", "", "| Engine | Description | Required inputs |", "|---|---|---|"]
         for doc in engines:
-            purpose = descriptions.get(doc.name, doc.name.replace("_", " ").capitalize())
+            old_description = descriptions.get(doc.name)
+            normalized_name = re.sub(r"[^a-z0-9]", "", doc.name.casefold())
+            curated = old_description and re.sub(r"[^a-z0-9]", "", old_description.casefold()) != normalized_name
+            purpose = old_description if curated else (doc.title or old_description or doc.name.replace("_", " ").capitalize())
             required = ", ".join(sorted(doc.required - {"engine", "api_key"})) or "—"
             lines.append(f"| [`{doc.name}`]({doc.url}) | {purpose} | {required} |")
     mapping = existing.split("## Result Key by Engine", 1)[1].strip()

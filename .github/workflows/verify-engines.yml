@@ -8,6 +8,11 @@ on:
         required: false
         default: true
         type: boolean
+      refresh_catalog:
+        description: Create or update the weekly engine catalog review PR
+        required: false
+        default: false
+        type: boolean
   pull_request:
     paths:
       - 'README.md'
@@ -35,16 +40,62 @@ on:
       - 'uv.lock'
       - '.github/workflows/verify-engines.yml'
   schedule:
-    - cron: '0 9 * * 1'  # Monday 9am UTC. Detect upstream documentation and API drift.
+    - cron: '0 9 * * 1'  # Monday 9am UTC. Verify contracts and refresh the catalog.
 
 permissions:
   contents: read
 
 concurrency:
-  group: verify-engine-docs-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ format('verify-engine-docs-{0}-{1}', github.event_name, (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
+  catalog-maintenance:
+    name: Refresh engine catalog review PR
+    if: github.repository == 'serpapi/skills' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_catalog))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: catalog-maintenance-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: uv sync --locked
+      - name: Refresh from complete official sources
+        run: uv run --locked scripts/refresh_engine_catalog.py
+      - name: Validate before writing a PR
+        run: |
+          jq --version
+          uv run --locked pytest
+          uv run --locked scripts/verify_engine_catalog.py
+          uv run --locked scripts/verify_doc_examples.py --offline --require-powershell
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.CATALOG_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: automation/refresh-engine-catalog
+          base: ${{ github.event.repository.default_branch }}
+          add-paths: skills/serpapi-web-search/references/engines.md
+          delete-branch: true
+          commit-message: 'docs: refresh SerpApi engine catalog'
+          title: 'docs: refresh SerpApi engine catalog'
+          body: |
+            Refresh canonical engine links, required inputs, and counts from official documentation.
+            Curated descriptions and result mappings are preserved.
+
+            Regression tests, catalog/API contracts, and offline document checks passed before this PR write.
+            With GITHUB_TOKEN, GitHub does not trigger pull_request workflows; a configured CATALOG_PR_TOKEN may trigger them, subject to repository policy.
+            This workflow does not enable auto-merge.
+
   static:
     name: ${{ matrix.check.name }}
     runs-on: ubuntu-latest

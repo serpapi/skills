@@ -46,7 +46,7 @@ Use `uv add` for a script dependency or `uv add --dev` for a test dependency. If
 | `pytest` | Credential handling, documented requests and recipes, skill-folder portability, and checker regression tests. | Fake keys and mocked requests; no SerpApi key or live API calls. |
 | `scripts/verify_doc_examples.py --offline` | Skill frontmatter and line limits, local Markdown links, fenced-code syntax, and unclosed fences. Covers README, AGENTS, this guide, and all skill Markdown. | Local only after dependencies are installed. |
 | `scripts/verify_doc_examples.py --require-powershell` | The same checks, plus public-link reachability and required PowerShell syntax coverage. | Public websites; no SerpApi key. HTTP 403/429 results are warnings because reachability is unresolved. |
-| `scripts/verify_engine_catalog.py` | Catalog rows, names, URLs, required inputs, parsed request parameters, selected conditional rules, and documented response paths. | Current official SerpApi documentation; no key or search credits. |
+| `scripts/verify_engine_catalog.py` | Snapshot rows, names, URLs, required inputs, parsed request parameters, selected conditional rules, and documented response paths. Reports newly documented engines as additive drift, not a failure by itself. | Current official SerpApi documentation; no key or search credits. |
 | `scripts/verify_live_responses.py` | Selected response fields, alternate result sections, echoed parameter values, and JSON Restrictor behavior using real searches. | Requires `SERPAPI_KEY`; requests can use credits. |
 
 For the upstream documentation checks, run:
@@ -56,7 +56,7 @@ uv run --locked scripts/verify_engine_catalog.py
 uv run --locked scripts/verify_doc_examples.py --require-powershell
 ```
 
-The catalog checker reads `llms.txt`, canonical API pages, and configured nested APIs. Response-path claims must occur in parsed JSON examples; matching a word in prose does not establish a response contract. Individual source failures are collected while other checks continue, but still fail the command.
+The catalog checker reads `llms.txt`, canonical API pages, and configured nested APIs. The bundled catalog is a snapshot; the live index remains the discovery source for newer engines. New engines alone are informational drift, and failures for documentation pages not linked by the current catalog are reported without failing this checker. Failures for catalog-linked pages still fail verification; any source-page failure makes refresh refuse to write. Invalid existing rows, missing schemas, and invalid examples also fail. Response-path claims must occur in parsed JSON examples; matching a word in prose does not establish a response contract.
 
 The tests in [tests/](tests/) cover different boundaries:
 
@@ -86,6 +86,8 @@ uv run --locked scripts/verify_engine_catalog.py
 
 The refresh preserves curated descriptions and response mappings. It refuses to write a partial catalog if a source fails. Review the diff and current upstream requirements before accepting a change; do not remove an assertion merely to hide an upstream outage.
 
+The existing Monday schedule also refreshes the catalog on upstream `serpapi/skills`. After validating the refreshed snapshot, it creates or updates one review PR on `automation/refresh-engine-catalog` only when there is a diff. It never auto-merges. Forks skip this write job; their ordinary verification still runs. Manual dispatch runs maintenance against the default branch only when **Create or update the weekly engine catalog review PR** is enabled; it defaults off.
+
 ## API keys and live checks
 
 Only the live checker needs a real key. Get one from the [SerpApi dashboard](https://serpapi.com/dashboard) and make `SERPAPI_KEY` available in the process environment through your secret manager or the documented [credential-loading instructions](skills/serpapi-setup/references/credentials.md). The checker reads that variable directly; it does not discover CLI login files, OS secret stores, `.env` files, or MCP credentials on its own.
@@ -94,7 +96,7 @@ Only the live checker needs a real key. Get one from the [SerpApi dashboard](htt
 uv run --locked scripts/verify_live_responses.py
 ```
 
-The current suite has 30 search contracts, with six requests in parallel. It permits one retry for transport failures and selected HTTP errors, so a run may issue more than 30 requests. Travel dates are generated at runtime. HTTP 200 responses containing an API `error` fail. A missing key exits with status 2; a failed contract exits with status 1.
+The current suite has 32 response contracts (30 search, one Extract scrape, and one Markdown search), with six requests in parallel. It permits one retry for transport failures and selected HTTP errors, so a run may issue more requests than contracts. Travel dates are generated at runtime. HTTP 200 responses containing an API `error` fail. A missing key exits with status 2; a failed contract exits with status 1.
 
 Walmart reviews is currently excluded from live checks after repeated upstream HTTP 503 responses. Its catalog and response documentation remain covered by static checks.
 
@@ -108,9 +110,11 @@ The [Verify SerpApi documentation workflow](.github/workflows/verify-engines.yml
 
 1. Enable GitHub Actions for the repository and allow the actions referenced by the workflow under your organization's policy.
 2. For live checks, open **Settings > Secrets and variables > Actions > Secrets > New repository secret**. Name it `SERPAPI_KEY` and enter the key in GitHub's secret field. The workflow expects a repository-accessible secret; an environment secret alone is insufficient because its jobs do not select a GitHub environment. See [GitHub's secret instructions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets).
-3. Open **Actions > Verify SerpApi documentation > Run workflow**, choose the branch, and set **Run live response checks that may use SerpApi credits**. The input defaults to enabled. Disable it for a manual run without a key. The workflow must exist on the default branch for manual dispatch, and running it requires write access. See [manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+3. Open **Actions > Verify SerpApi documentation > Run workflow** and choose the branch. **Run live response checks that may use SerpApi credits** defaults to enabled; disable it for a manual run without a key. On upstream only, **Create or update the weekly engine catalog review PR** separately opts into catalog maintenance and defaults off. The workflow must exist on the default branch for manual dispatch, and running it requires write access. See [manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
 Only the live job receives `${{ secrets.SERPAPI_KEY }}`. Static and platform checks need no repository secrets, and no separate GitHub API token is required. A local CLI login does not configure a CI runner. Missing or invalid keys fail the live job; they do not turn it into a successful skip.
+
+Catalog maintenance needs the workflow on upstream's default branch, allowed use of `peter-evans/create-pull-request`, and **Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests** enabled by a maintainer (subject to organization policy). Only that job requests `contents: write` and `pull-requests: write`; it defaults to `GITHUB_TOKEN` and needs no SerpApi key. GitHub does not trigger `pull_request` workflows for PRs created with `GITHUB_TOKEN`. To let refresh PRs trigger normal CI, a maintainer can add the optional repository secret `CATALOG_PR_TOKEN` containing a fine-grained PAT or GitHub App installation token with **Contents: Read and write** and **Pull requests: Read and write** for this repository. When present, the workflow uses it instead; otherwise behavior remains on `GITHUB_TOKEN`. Triggering CI remains subject to repository policy. Regression tests, catalog contracts, and offline document checks run before the PR write in either case; platform, live-response, and external-link jobs remain separate.
 
 ### Triggers and jobs
 
@@ -118,14 +122,14 @@ Only the live job receives `${{ secrets.SERPAPI_KEY }}`. Static and platform che
 |---|---|
 | Pull request touching watched files | Static checks and platform credential tests; live checks are disabled, including for fork PRs. |
 | Push touching watched files | Static, platform, and live checks. There is no branch filter. |
-| Weekly schedule | All checks, Mondays at 09:00 UTC. |
-| Manual run | Static and platform checks; live checks follow the input above. |
+| Weekly schedule | All checks plus upstream-only catalog maintenance, Mondays at 09:00 UTC. |
+| Manual run | Static and platform checks; live checks follow the input above. Catalog maintenance runs only when its separate opt-in input is enabled and the repository is upstream. |
 
 Watched paths include README, AGENTS, CONTRIBUTING, all skill folders, `scripts/`, `tests/`, `pyproject.toml`, `uv.lock`, and the workflow itself.
 
 The `static` matrix runs regression tests, catalog/API contracts, and Markdown syntax/link checks independently on Ubuntu. It requires jq for regression tests and PowerShell for the document check. The `platform-credentials` matrix runs credential and request tests on macOS and Windows; Windows explicitly requires PowerShell. The `live` job runs on Ubuntu with the repository key. All jobs use Python 3.12 and `uv sync --locked`.
 
-Matrix fail-fast is disabled so one failure does not hide other results. A newer run for the same Git ref cancels the older run. The workflow requests read-only repository contents permission and does not write changes back to the repository.
+Matrix fail-fast is disabled so one failure does not hide other results. Push and pull-request runs share a cancellation group per event and ref, so a newer run of the same event/ref cancels the older one. Scheduled and manual runs have per-run groups and are not canceled by other workflow runs. Catalog-maintenance jobs also share a repository-wide concurrency group without cancellation, so refreshes do not overlap. Verification jobs retain read-only repository permissions; only catalog maintenance can write its review branch and PR.
 
 ## Submitting a change
 

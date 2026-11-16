@@ -17,15 +17,15 @@ Resolve place names with the [Locations API](https://serpapi.com/locations-api) 
 
 | Route | Response handling |
 |---|---|
-| MCP | Use JSON for field extraction, Markdown for reading. The current server accepts `output=json` or `output=md`, not HTML. Tool content can be a JSON string or a plain-text error; check both content and MCP error status. |
-| CLI | Use embedded `--jq` for extraction and `--fields` for server filtering. Check the process status before trusting output. |
-| cURL / REST | JSON is suitable for extraction; REST also supports HTML and Markdown. Keep the setup guide's safe credential transport and check HTTP status plus the body. |
+| MCP | Set `params.output=md` for agent searches. Check the returned content and MCP error status. Use JSON only for explicitly requested structured output or programmatic parsing. |
+| CLI | Pass `output=md`; use `--fields` to select relevant sections. Reserve `output=json` with `--jq` for programmatic extraction. Check the process status before trusting output. |
+| cURL / REST | Pass `output=md` for agent searches. Keep the setup guide's safe credential transport and check HTTP status plus the body. |
 
-`mode="compact"` removes `search_metadata`, `search_parameters`, `search_information`, `pagination`, and `serpapi_pagination`. Use complete MCP responses when you need the search ID or pagination; retain only needed fields in notes afterward. `json_restrictor` and CLI `--fields` can also remove fields you later need.
+MCP's outer `mode` controls response compaction; it does not select Markdown. Set `output=md` inside `params`. For tasks requiring JSON metadata, `mode="compact"` removes `search_metadata`, `search_parameters`, `search_information`, `pagination`, and `serpapi_pagination`; use complete output for those tasks.
 
-For manual pagination, inspect `serpapi_pagination.next` or the engine's next-page token. Validate that a next URL is an HTTPS SerpApi Search API URL, then carry its query parameters into the next request through the same route. Keep authentication in the selected credential source, and preserve required response filters that the next URL may omit. Never pass a URL as the MCP `params` object or assume every engine uses `start`.
+For manual pagination, follow the Markdown response's next-page link. In programmatic JSON flows, inspect `serpapi_pagination.next` or the engine's next-page token. Validate that a next URL is an HTTPS SerpApi Search API URL, then carry its query parameters into the next request through the same route, preserving `output=md` for agent searches and any required filters. Keep authentication in the selected credential source. Never pass a URL as the MCP `params` object or assume every engine uses `start`.
 
-For CLI pagination, use `--all-pages` with an explicit `--max-pages` within the user's search budget. The CLI merges result arrays; this can produce a large response. Stop when pagination is absent, repeats, or reaches the chosen limit.
+CLI `--all-pages` requires `output=json`; Markdown can paginate manually. Bound automatic pagination with `--max-pages` within the user's search budget; merged result arrays can be large. Stop when pagination is absent, repeats, or reaches the chosen limit.
 
 ## Conditional result sections
 
@@ -41,6 +41,6 @@ Keep caching enabled unless the task requires a fresh crawl. An identical cached
 
 Do not combine `no_cache=true` with `async=true`. Async submission is not supported for accounts with [Ludicrous Speed](https://serpapi.com/ludicrous-speed). ZeroTrace disables server-side retention; do not promise archive recovery for those requests.
 
-Save the search ID when later archive access matters, using a complete response. The [Archive API](https://serpapi.com/search-archive-api) can retrieve retained searches for up to 31 days. Through the CLI, use `serpapi archive "$SEARCH_ID"`; through cURL, use the archive endpoint with the same protected credential method. A search-only MCP connection does not imply an archive tool exists.
+For a task that requires archive access, retain the search ID from JSON metadata. The [Archive API](https://serpapi.com/search-archive-api) can retrieve retained searches for up to 31 days. Through the CLI, use `serpapi archive "$SEARCH_ID"`; through cURL, use the archive endpoint with the same protected credential method. A search-only MCP connection does not imply an archive tool exists.
 
 On quota, transport, API, or tool failures, consult [serpapi-setup](../../serpapi-setup/SKILL.md) and follow its repair path. Keep the original route and task attached to the diagnostic.

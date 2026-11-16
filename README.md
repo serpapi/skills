@@ -75,7 +75,7 @@ Setup makes one small real search through the selected route, which may use a cr
 
 ## Extract page content
 
-Ask **"Use serpapi-extract to summarize https://www.python.org/about/ and cite the page."** The skill uses Markdown for page content and JSON for structured data.
+Ask **"Use serpapi-extract to summarize https://www.python.org/about/ and cite the page."** The skills use Markdown for agent research. JSON is available for explicitly requested structured output or programmatic parsing.
 
 For link discovery, ask it to map a website. For multiple page bodies, specify a crawl limit, such as **"Crawl at most two pages on https://www.python.org/ and summarize what they cover."** Each successfully extracted uncached page uses one search credit.
 

@@ -114,7 +114,25 @@ def links(text: str) -> list[str]:
 
 
 def section(text: str, heading: str) -> str:
-    return text.split(heading, 1)[1].split("\n## ", 1)[0]
+    level = len(heading) - len(heading.lstrip("#"))
+    title = heading[level:].strip().casefold()
+    tokens = MARKDOWN.parse(text)
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    matches = [
+        index for index, token in enumerate(tokens)
+        if token.type == "heading_open" and token.tag == f"h{level}"
+        and tokens[index + 1].content.casefold() == title
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one section {heading!r}, found {len(matches)}")
+    index = matches[0]
+    start = tokens[index].map[1]
+    end = next(
+        (token.map[0] for token in tokens[index + 1:]
+         if token.type == "heading_open" and int(token.tag[1:]) <= level),
+        len(lines),
+    )
+    return "\n".join(lines[start:end]).strip()
 
 
 def table_rows(text: str) -> list[tuple[int, list[str]]]:

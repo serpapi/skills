@@ -21,7 +21,7 @@ Reuse an injected `SERPAPI_KEY`, a key loaded from the user's secret store, or a
 
 The CLI resolves `--api-key` first, then `SERPAPI_KEY`, then saved config. Avoid the flag because its value is visible in process arguments. If a new login appears ineffective, check for a stale environment override by presence only.
 
-Verify with filtered output:
+Verify access with this JSON probe for automated status and field checks, then use `output=md` for agent searches:
 
 ```bash
 serpapi --version

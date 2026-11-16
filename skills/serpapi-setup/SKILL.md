@@ -18,7 +18,7 @@ license: MIT
 
 Read the chosen guide and relevant credential section. For no additional packages, use existing cURL; do not install Python, Node.js, jq, a package manager, or an MCP bridge. Keep working SDK integrations in their runtime.
 
-Missing access is a setup step, not permission to substitute Codex's built-in search, another provider, or browser search. Stay with SerpApi unless the user explicitly changes that choice. For a failed request, diagnose below while retaining the route and original task.
+Keep the user's SerpApi choice across setup and repair; switch providers only on their explicit request. Missing access does not authorize built-in search, another provider, or browser search. Fetching documentation and opening source links is allowed. Retain the route and original task while diagnosing failures below.
 
 ## Configure
 
@@ -28,13 +28,13 @@ Preserve credentials, other MCP entries, and scope. MCP needs no CLI login or lo
 
 ## Verify and resume
 
-Make one small real search with `engine=google_light`, `q=coffee`, or the original task's valid request. It may use one credit. Do not force a fresh crawl, paginate, or test every route by default.
+Make one small real search with `engine=google_light`, `q=coffee`, or the original task's valid request. It may use one credit. The setup probes use JSON for automated status and field checks; resume agent tasks with `output=md`. Do not force a fresh crawl, paginate, or test every route by default.
 
 1. Verify **through the selected route**: CLI executable/account then search; cURL HTTP status and JSON body; MCP discovery and tool invocation inside the target client. A separate HTTP request cannot verify a client's MCP connection.
 2. Require transport/process success and no API `error` or MCP `isError`. Decode JSON returned as MCP text; treat plain-text errors as failures. HTTP 200, exit code 0, login, or discovery alone is insufficient. The coffee probe must return a nonempty organic title and link. Empty results from another query are inconclusive; use the probe if needed.
 3. After repair, repeat the corrected original operation through the same route. A passing probe with a failing task means access works but the task remains unresolved.
 4. Report the route, execution host, credential source/location without its value, checks passed, and anything pending. Keep the retrieval method available for future sessions; do not write a permanent verified flag.
-5. Resume [serpapi-web-search](../serpapi-web-search/SKILL.md), discovering it by name if the sibling link is unavailable. If live calls are disallowed or results cannot be inspected, report verification pending.
+5. Resume the original [search](../serpapi-web-search/SKILL.md) or [extraction](../serpapi-extract/SKILL.md), discovering the skill by name if its sibling link is unavailable. If live calls are disallowed or results cannot be inspected, report verification pending.
 
 ## Diagnose failures
 
@@ -45,9 +45,9 @@ Retain the engine, route, sanitized error, and original task. Stay here until ve
 | Missing executable/tool | Check execution-host PATH, MCP discovery, scope, disabled servers, and reload requirements. Follow the chosen route's install guide. |
 | 401/missing key | Check source and process access. A stale environment key overrides CLI login. Repair that source, then verify once. |
 | 403 | Distinguish host policy, service access, and account restrictions from authentication. |
-| 400/invalid or mismatched arguments | Fetch [SerpApi's documentation index](https://serpapi.com/llms.txt), open the selected engine's linked API page, and correct argument names, required inputs, and values before retrying. Do not reinstall or rotate credentials. |
+| 400/invalid or mismatched arguments | Correct the request using the loaded schema/docs. If absent or stale, use the engine's MCP resource or find its API page through [llms.txt](https://serpapi.com/llms.txt). Do not reinstall or rotate credentials. |
 | 429 | Check quota/throughput and retry delay; stop immediate retries. Report needed account action without purchasing credits or changing plans. |
 | DNS/TLS/timeout/5xx | Check host, endpoint, proxy, and service availability. Retry once after a concrete correction or advised delay. |
 | HTTP 200 with API error, malformed JSON, or empty probe | Inspect the sanitized error/structure and resolve it before claiming readiness. |
 
-If a route is unavailable, help the user choose another supported SerpApi route. If setup is blocked or declined, explain the blocker and next action, and leave the search pending. Do not perform it with another search provider unless the user explicitly asks.
+If a route is unavailable, help the user choose another supported SerpApi route. If setup is blocked or declined, explain the blocker and next action, and leave the original task pending.

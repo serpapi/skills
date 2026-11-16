@@ -19,7 +19,7 @@
 - `scripts/` — documentation, catalog, and live-response validators
 - `tests/` — credential, request, recipe, and checker regression tests
 - `pyproject.toml` and `uv.lock` — contributor dependencies and locked versions
-- `.github/workflows/verify-engines.yml` — static, platform, and live CI checks
+- `.github/workflows/verify-engines.yml` — static, platform, live CI checks, and weekly catalog maintenance
 - `LICENSE` — MIT
 
 ## Editing rules

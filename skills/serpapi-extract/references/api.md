@@ -1,6 +1,6 @@
 # Extract request examples
 
-Use these examples with configured SerpApi access. For parameter definitions and limits, read the current [Extract API docs](https://serpapi.com/extract-api.md).
+Use `output=md` for agent tasks with configured SerpApi access. For parameter definitions and limits, read the current [Extract API docs](https://serpapi.com/extract-api.md).
 
 ## Page content as Markdown
 
@@ -16,7 +16,7 @@ serpapi search engine=extract url=https://www.python.org/about/ mode=scrape outp
 
 ## Structured page data
 
-Request JSON for parsed JSON-LD, Open Graph, and metadata. This example selects those fields and omits Markdown:
+When the user requests structured data or code must parse JSON-LD, Open Graph, or metadata, request JSON explicitly. This example selects those fields and omits Markdown:
 
 ```json
 {"engine":"extract","url":"https://www.python.org/about/","mode":"scrape","output":"json","include_markdown":false,"json_restrictor":"page_information,json_ld,open_graph,meta_tags,error"}
@@ -29,7 +29,7 @@ With the CLI, pass the same parameters and use `--fields page_information,json_l
 This request discovers links from the starting page without reading its sitemaps. Use the returned URLs to choose which pages to extract:
 
 ```json
-{"engine":"extract","url":"https://www.python.org/","mode":"map","include_sitemap":false}
+{"engine":"extract","url":"https://www.python.org/","mode":"map","include_sitemap":false,"output":"md"}
 ```
 
 ## Extract multiple pages
@@ -37,10 +37,10 @@ This request discovers links from the starting page without reading its sitemaps
 This crawl extracts at most two pages, including the starting page, and follows links one level deep:
 
 ```json
-{"engine":"extract","url":"https://www.python.org/","mode":"crawl","max_pages":2,"max_depth":1}
+{"engine":"extract","url":"https://www.python.org/","mode":"crawl","max_pages":2,"max_depth":1,"output":"md"}
 ```
 
-Keep the default cache behavior. Inspect each returned page for errors before using its content. Use `search_metadata.credits_consumed` to report actual crawl usage when available.
+Keep the default cache behavior. Inspect each returned page for errors before using its content. For tasks requiring usage accounting, JSON exposes `search_metadata.credits_consumed`.
 
 ## Content limits
 

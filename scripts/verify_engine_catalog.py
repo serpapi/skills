@@ -17,13 +17,13 @@ from dataclasses import dataclass, field
 
 from bs4 import BeautifulSoup
 
-from doc_contracts import DOCUMENTS, ROOT, SKILL_ROOT, code_blocks, inline_code, json_samples, load_yaml, matching_paths, response_paths, section, table_rows
+from doc_contracts import DOCUMENTS, MARKDOWN, ROOT, SKILL_ROOT, code_blocks, inline_code, json_samples, load_yaml, matching_paths, response_paths, section, table_rows
 
 CATALOG_PATH = SKILL_ROOT / "references/engines.md"
 SKILL_PATH = SKILL_ROOT / "SKILL.md"
 RESPONSE_PATH = CATALOG_PATH
 LLMS_URL = "https://serpapi.com/llms.txt"
-DOC_URL_RE = re.compile(r"\((https://serpapi\.com/[a-z0-9-]+\.md)\)")
+DOC_URL_RE = re.compile(r"https://serpapi\.com/[a-z0-9-]+\.md")
 ENGINE_RE = re.compile(r"\bengine[\"']?\s*[=:]\s*[\"']?([a-z0-9_]+)")
 NESTED_ENGINE_DOCS = {
     "google_about_this_result": "https://serpapi.com/google-about-this-result",
@@ -44,8 +44,14 @@ EXTRA_RESPONSE_DOCS = {
 @functools.lru_cache(maxsize=None)
 def fetch(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": "serpapi-skills-check/2"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8")
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read().decode("utf-8")
+        except (OSError, TimeoutError, urllib.error.URLError):
+            if attempt:
+                raise
+    raise AssertionError("retry loop exhausted")
 
 
 @dataclass
@@ -56,6 +62,7 @@ class EngineDoc:
     required: set[str]
     text: str
     paths: set[str] = field(default_factory=set)
+    title: str | None = None
 
     @property
     def supported(self) -> set[str]:
@@ -96,9 +103,35 @@ def parse_engine_doc(url: str, text: str, engine: str | None = None) -> EngineDo
     return EngineDoc(engine, url, descriptions, required, text, paths)
 
 
+def documentation_titles(text: str) -> dict[str, str]:
+    titles = {}
+    for token in MARKDOWN.parse(text):
+        if token.type != "inline" or not token.children:
+            continue
+        children = token.children
+        for index, child in enumerate(children):
+            if child.type != "link_open":
+                continue
+            url = child.attrGet("href")
+            if not url or not DOC_URL_RE.fullmatch(url):
+                continue
+            label = []
+            for part in children[index + 1:]:
+                if part.type == "link_close":
+                    break
+                if part.type in {"text", "code_inline"}:
+                    label.append(part.content)
+                elif part.type in {"softbreak", "hardbreak"}:
+                    label.append(" ")
+            titles[url] = re.sub(r"\s+", " ", "".join(label).replace("|", "")).strip()
+    return titles
+
+
 def load_engine_docs(errors: list[str] | None = None) -> dict[str, EngineDoc]:
     failures: list[str] = []
-    urls = sorted(set(DOC_URL_RE.findall(section(fetch(LLMS_URL), "## API Documentation"))))
+    documentation = section(fetch(LLMS_URL), "## API Documentation")
+    title_by_url = documentation_titles(documentation)
+    urls = sorted(set(DOC_URL_RE.findall(documentation)))
     if not urls:
         raise ValueError("llms.txt contains no API Markdown links")
     def read(url: str, engine: str | None = None) -> EngineDoc | None:
@@ -113,6 +146,7 @@ def load_engine_docs(errors: list[str] | None = None) -> dict[str, EngineDoc]:
     for doc in docs:
         if doc is None:
             continue
+        doc.title = title_by_url.get(doc.url)
         if doc.name in by_engine:
             failures.append(f"duplicate canonical docs for {doc.name}")
             continue
@@ -156,7 +190,7 @@ def parse_catalog(text: str) -> tuple[dict[str, tuple[str, set[str]]], list[str]
             errors.append(f"line {number}: engine outside a counted section")
         else:
             counts[section_name][1] += 1
-    count = re.search(r"Complete list of (\d+) SerpApi search engines", text)
+    count = re.search(r"Snapshot of (\d+) SerpApi engines", text)
     if not count or int(count[1]) != len(rows):
         errors.append(f"catalog header count does not match {len(rows)} parsed engines")
     errors.extend(f"{name}: declares {declared}, parsed {actual}" for name, (declared, actual) in counts.items() if declared != actual)
@@ -366,11 +400,34 @@ def check_response_claims(claims, docs, errors) -> int:
 def main() -> int:
     try:
         catalog, errors = parse_catalog(CATALOG_PATH.read_text())
-        docs = load_engine_docs(errors)
+        load_failures = []
+        docs = load_engine_docs(load_failures)
     except Exception as error:
         print(f"Catalog source/parse failure: {error}", file=sys.stderr)
         return 1
-    errors.extend(f"documented engine missing from catalog: {name}" for name in sorted(set(docs) - set(catalog)))
+    linked_urls = {
+        re.sub(r"\.md$", "", url)
+        for url, _ in catalog.values()
+    }
+    unlinked_failures = []
+    for failure in load_failures:
+        url, separator, _ = failure.partition(": ")
+        if separator and url.startswith("https://serpapi.com/") and re.sub(r"\.md$", "", url) not in linked_urls:
+            unlinked_failures.append(failure)
+        else:
+            errors.append(failure)
+    if unlinked_failures:
+        print(
+            "Unlinked documentation page failed (reported without failing this check; refresh refuses to write on any source failure): "
+            + "; ".join(sorted(unlinked_failures))
+        )
+    additions = sorted(set(docs) - set(catalog))
+    if additions:
+        print(f"Additive catalog drift: {len(additions)} documented engines are not in the snapshot: {', '.join(additions)}.")
+        print(
+            "Run scripts/refresh_engine_catalog.py to review the additions. "
+            "This checker fails for catalog-linked page failures; refresh refuses to write if any page fails."
+        )
     errors.extend(f"catalog engine without a loaded current schema: {name}" for name in sorted(set(catalog) - set(docs)))
     for engine, (url, params) in catalog.items():
         if engine not in docs:

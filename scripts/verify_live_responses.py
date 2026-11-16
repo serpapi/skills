@@ -7,6 +7,7 @@ import concurrent.futures
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -15,6 +16,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+import yaml
 
 SEARCH_URL = "https://serpapi.com/search.json"
 
@@ -30,6 +32,7 @@ class Check:
     alternative_path_groups: tuple[tuple[str, ...], ...] = ()
     expected_values: tuple[tuple[str, Any], ...] = ()
     required_item_paths: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    response_format: str = "json"
 
 
 def first(value: Any) -> Any:
@@ -97,16 +100,26 @@ def build_checks() -> list[Check]:
         Check("Google Sports game", {"engine": "google_sports", "kgmid": "/g/11yf4mtmkl", "sp": "ft", "type": "game"}, ("game_results",)),
         Check("Search Index", {"engine": "search_index", "q": "serpapi documentation"}, ("organic_results[].title", "organic_results[].link", "organic_results[].snippet", "organic_results[].position")),
         Check("JSON Restrictor", {"engine": "google_light", "q": "coffee", "json_restrictor": "organic_results[0:3]"}, ("organic_results[]",), max_lengths=(("organic_results", 3),), exact_top_level_keys=("organic_results",)),
+        Check("Extract scrape", {"engine": "extract", "url": "https://www.python.org/about/", "mode": "scrape"}, ("markdown", "page_information.title")),
+        Check("Google Light Markdown", {"engine": "google_light", "q": "coffee", "output": "md"}, (), response_format="markdown"),
     ]
 
 
-def fetch(params: dict[str, str], api_key: str) -> dict[str, Any]:
+def fetch(params: dict[str, str], api_key: str, response_format: str = "json") -> Any:
     query = urllib.parse.urlencode({**params, "api_key": api_key})
-    request = urllib.request.Request(f"{SEARCH_URL}?{query}", headers={"User-Agent": "serpapi-skills-live-check/1"})
+    headers = {"User-Agent": "serpapi-skills-live-check/1"}
+    request = urllib.request.Request(f"{SEARCH_URL}?{query}", headers=headers)
     for attempt in range(2):
         try:
             with urllib.request.urlopen(request, timeout=90) as response:
-                return json.load(response)
+                body = response.read()
+                if response_format == "markdown":
+                    text = body.decode("utf-8")
+                    try:
+                        return json.loads(text)
+                    except json.JSONDecodeError:
+                        return text
+                return json.loads(body)
         except urllib.error.HTTPError as error:
             try:
                 detail = json.load(error).get("error", f"HTTP {error.code}")
@@ -121,9 +134,40 @@ def fetch(params: dict[str, str], api_key: str) -> dict[str, Any]:
     raise AssertionError("retry loop exhausted")
 
 
-def validate(check: Check, data: dict[str, Any]) -> str | None:
-    if "error" in data:
+def validate(check: Check, data: Any) -> str | None:
+    if isinstance(data, dict) and "error" in data:
         return str(data["error"])
+    if check.response_format == "markdown":
+        if not isinstance(data, str):
+            return "expected a Markdown response body"
+        text = data.strip()
+        match = re.match(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", text, re.DOTALL)
+        if not match:
+            return "missing YAML frontmatter"
+        try:
+            metadata = yaml.safe_load(match.group(1))
+        except yaml.YAMLError:
+            return "invalid YAML frontmatter"
+        if not isinstance(metadata, dict):
+            return "invalid YAML frontmatter"
+        search_metadata = metadata.get("search_metadata")
+        if not isinstance(search_metadata, dict) or search_metadata.get("status") != "Success":
+            return "missing successful search_metadata.status"
+        if metadata.get("error") or search_metadata.get("error"):
+            return "API error in Markdown response"
+        body = text[match.end():]
+        heading = re.search(r"(?m)^(#{1,6})[ \t]+Organic Results[ \t]*#*[ \t]*$", body)
+        if not heading:
+            return "missing Organic Results section"
+        level = len(heading[1])
+        next_heading = re.search(rf"(?m)^#{{1,{level}}}[ \t]+", body[heading.end():])
+        end = heading.end() + next_heading.start() if next_heading else len(body)
+        results = body[heading.end():end]
+        if not re.search(r"(?<!!)\[[^\]\n]+\]\(https?://[^)\s]+\)", results):
+            return "Organic Results section has no linked result"
+        return None
+    if not isinstance(data, dict):
+        return "expected a JSON object response"
     missing = [path for path in check.required_paths if not has_path(data, path)]
     if missing:
         return f"missing or empty paths: {', '.join(missing)}"
@@ -155,7 +199,8 @@ def validate(check: Check, data: dict[str, Any]) -> str | None:
 
 def run_check(check: Check, api_key: str) -> tuple[str, str | None]:
     try:
-        error = validate(check, fetch(check.params, api_key))
+        data = fetch(check.params, api_key, "markdown") if check.response_format == "markdown" else fetch(check.params, api_key)
+        error = validate(check, data)
     except Exception as error:
         message = str(error)
     else:

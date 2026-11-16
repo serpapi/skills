@@ -81,4 +81,4 @@ The PowerShell probe validates and deletes its response automatically. For the P
 
 Keep the response file private. Inspect only the selected result and status, and sanitize any error before reporting it; do not dump account responses or credentialed URLs. Delete the temporary response after inspection, including after failure (use `rm -- /recorded/absolute/response-path` for POSIX; the PowerShell block already removes its file).
 
-For later searches, change the engine/query and select the result fields needed for the task. See [JSON Restrictor](https://serpapi.com/json-restrictor) and the search skill's engine references.
+For agent searches after this JSON verification probe, add `--data-urlencode 'output=md'` and change the engine/query for the task. In PowerShell, skip the JSON parsing and field assertions above; check the HTTP status and inspect the saved text body instead. Use [JSON Restrictor](https://serpapi.com/json-restrictor) to select relevant sections before Markdown rendering.

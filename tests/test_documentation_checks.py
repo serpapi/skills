@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from doc_contracts import SKILL_ROOT, code_blocks, json_samples, links, load_yaml, matching_paths, response_paths, unclosed_fences, validate_skill
+from doc_contracts import SKILL_ROOT, code_blocks, json_samples, links, load_yaml, matching_paths, response_paths, section, unclosed_fences, validate_skill
 from verify_doc_examples import run_syntax_check
 from verify_engine_catalog import EngineDoc, Invocation, document_engine_references, parse_catalog, parse_engine_doc, python_invocations, shell_invocations, validate_invocation
 import verify_live_responses as live
@@ -80,7 +80,7 @@ def test_unknown_engines_in_mapping_tables_are_not_silently_dropped():
 
 
 CATALOG = """# Engines
-Complete list of 1 SerpApi search engines.
+Snapshot of 1 SerpApi engines.
 ## Web (1 engine)
 | Engine | Purpose | Key Parameters |
 |---|---|---|
@@ -105,7 +105,8 @@ def test_malformed_catalog_fails_closed(text):
     assert parse_catalog(text)[1]
 
 
-def test_api_schema_and_structured_paths_come_from_different_sections():
+@pytest.mark.parametrize("heading", ["API Parameters", "API parameters"])
+def test_api_schema_and_structured_paths_come_from_different_sections(heading):
     text = '''---
 engine: google_light
 ---
@@ -120,12 +121,40 @@ engine: google_light
 {"organic_results": [{"title": "Coffee", "nested": {"count": 3}}]}
 ```
 '''
+    text = text.replace("API Parameters", heading)
     doc = parse_engine_doc("https://serpapi.com/example.md", text)
     assert doc.required == {"engine", "api_key", "q"}
     assert matching_paths("organic_results.nested.count", doc.paths)
     assert not matching_paths("organic_results.imaginary_field", doc.paths)
     with pytest.raises(ValueError):
         parse_engine_doc("https://serpapi.com/example.md", text.replace("| `q` |", "| not-code |"))
+
+
+def test_section_matches_complete_headings_and_keeps_nested_sections():
+    text = """# Guide
+```markdown
+## API Parameters
+not a real section
+```
+## API parameters overview
+not the parameter schema
+## API parameters
+### Query
+schema
+## Examples
+not the parameter schema
+"""
+    assert section(text, "## API Parameters") == "### Query\nschema"
+
+
+@pytest.mark.parametrize("text", [
+    "## API parameters overview\nnot the requested heading",
+    "### API parameters\nwrong heading level",
+    "## API parameters\none\n## API Parameters\ntwo",
+])
+def test_missing_or_ambiguous_sections_fail_explicitly(text):
+    with pytest.raises(ValueError, match="API Parameters"):
+        section(text, "## API Parameters")
 
 
 def test_nested_paths_cannot_match_a_field_under_the_wrong_parent():
@@ -160,6 +189,12 @@ def test_markdown_nested_links_fences_and_inline_backticks():
     assert unclosed_fences("```python\nprint('ok')\n") == [1]
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\f", "\x85"])
+def test_section_slices_by_markdown_newline_offsets(separator):
+    text = f"# Intro{separator}continuation\n## Target\r\nfirst line\r| final row |\r## Next\r"
+    assert section(text, "## Target") == "first line\n| final row |"
+
+
 def test_valid_yaml_shell_and_python_are_syntax_checked_without_execution():
     assert not run_syntax_check("python", "import missing_package\nprint('not executed')\n")
     assert run_syntax_check("python", "def broken(:")
@@ -188,6 +223,117 @@ def test_catalog_refresh_preserves_descriptions_and_mappings(docs):
     assert not errors
     assert rows["google_light"] == (docs["google_light"].url, {"q"})
     assert render_catalog(catalog, {"google_light": docs["google_light"]}) == catalog
+
+
+def test_catalog_refresh_uses_document_titles_and_preserves_curated_descriptions(docs):
+    from refresh_engine_catalog import render_catalog
+
+    docs["google_light"].title = "Google Light Search API"
+    docs["google_news_light"] = EngineDoc(
+        "google_news_light", "https://serpapi.com/google-news-light-api.md",
+        {"engine": "", "api_key": "", "q": ""}, {"engine", "api_key", "q"}, "",
+        title="Google News Light API",
+    )
+    docs["extract"] = EngineDoc(
+        "extract", "https://serpapi.com/extract-api.md",
+        {"engine": "", "api_key": "", "url": ""}, {"engine", "api_key", "url"}, "",
+        title=None,
+    )
+    existing = CATALOG.replace("| Search |", "| google light |") + (
+        "\n| [`google_news_light`](https://serpapi.com/old) | Google News Light | q |\n"
+        "| [`extract`](https://serpapi.com/extract-api.md) | Extract | url |\n"
+    ) + "\n## Result Key by Engine\n\n| Engine Category | Result Key |\n|---|---|\n"
+    rendered = render_catalog(existing, docs)
+    assert "| Google Light Search API | q |" in rendered
+    assert "| Google News Light API | q |" in rendered
+    assert "| Extract | url |" in rendered
+
+
+def test_extract_response_paths_are_part_of_the_catalog_contract():
+    text = '''---
+engine: extract
+---
+## API parameters
+| Parameter | Required | Description |
+|---|---|---|
+| `engine` | Yes | Engine identifier |
+| `api_key` | Yes | Authentication |
+| `url` | Yes | Page URL |
+## Response Example
+```json
+{"markdown":"# Page","page_information":{"title":"Page"}}
+```
+'''
+    doc = parse_engine_doc("https://serpapi.com/extract-api.md", text)
+    assert matching_paths("markdown", doc.paths)
+    assert matching_paths("page_information", doc.paths)
+
+
+def test_extract_and_markdown_live_contracts_validate_without_network(monkeypatch):
+    checks = {check.name: check for check in live.build_checks()}
+    extract = checks["Extract scrape"]
+    assert live.validate(extract, {"markdown": "# Page", "page_information": {"title": "Page"}}) is None
+    assert live.validate(extract, {"markdown": "", "page_information": {"title": "Page"}})
+    assert live.validate(extract, {"markdown": "# Page", "error": "failed"})
+    markdown = checks["Google Light Markdown"]
+    valid_markdown = "---\nsearch_metadata:\n  status: Success\n---\n## Organic Results\n[Coffee](https://example.com)\n"
+    assert live.validate(markdown, valid_markdown) is None
+    assert live.validate(markdown, "")
+    assert live.validate(markdown, {"organic_results": []}) == "expected a Markdown response body"
+
+    calls = []
+
+    def fetch(params, key, response_format="json"):
+        calls.append((params, key, response_format))
+        return valid_markdown if response_format == "markdown" else {"markdown": "# Page", "page_information": {"title": "Page"}}
+
+    monkeypatch.setattr(live, "fetch", fetch)
+    assert live.run_check(extract, "test-key") == ("Extract scrape", None)
+    assert live.run_check(markdown, "test-key") == ("Google Light Markdown", None)
+    assert calls == [
+        (extract.params, "test-key", "json"),
+        (markdown.params, "test-key", "markdown"),
+    ]
+
+
+def test_live_markdown_fetch_accepts_a_plain_text_response(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"---\nsearch_metadata:\n  status: Success\n---\n## Organic Results\n[Coffee](https://example.com)"
+
+    requests = []
+
+    def open_url(request, timeout):
+        requests.append((request, timeout))
+        return Response()
+
+    monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
+    body = live.fetch({"engine": "google_light", "q": "coffee", "output": "md"}, "test-key", "markdown")
+    assert body.startswith("---\nsearch_metadata:")
+    request, timeout = requests[0]
+    assert request.full_url.startswith("https://serpapi.com/search.json?")
+    assert "output=md" in request.full_url
+    assert request.get_header("Accept") is None
+
+
+def test_live_markdown_validation_requires_success_metadata_and_linked_results():
+    check = next(check for check in live.build_checks() if check.name == "Google Light Markdown")
+    valid = (
+        "---\nsearch_metadata:\n  status: Success\n---\n"
+        "## Organic Results\n1. [Coffee](https://example.com/coffee)\n"
+    )
+    assert live.validate(check, valid) is None
+    assert live.validate(check, "<html>error</html>")
+    assert live.validate(check, "---\nsearch_metadata:\n  status: Error\n---\n")
+    assert live.validate(check, "---\nsearch_metadata:\n  status: Success\nerror: denied\n---\n")
+    assert live.validate(check, "---\nsearch_metadata:\n  status: Success\n---\n## Organic Results\nNo links.")
+    assert live.validate(check, "---\nsearch_metadata:\n  status: Success\n---\n## Other Results\n[Coffee](https://example.com)")
 
 
 @pytest.mark.parametrize("roots", [(), ("best_flights",), ("other_flights",), ("best_flights", "other_flights")])
