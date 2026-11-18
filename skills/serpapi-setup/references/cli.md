@@ -26,7 +26,7 @@ Verify access with this JSON probe for automated status and field checks, then u
 ```bash
 serpapi --version
 serpapi account --jq '{account_status, total_searches_left}'
-serpapi search engine=google_light q=coffee --jq 'if (.error == null and .search_metadata.status == "Success" and (.organic_results[0].title | type == "string" and length > 0) and (.organic_results[0].link | type == "string" and length > 0)) then {status: .search_metadata.status, result: (.organic_results[0] | {title, link})} else error("SerpApi probe failed; consult serpapi-setup") end'
+serpapi search engine=google_light q='serpapi setup check' --jq 'if (.error == null and .search_metadata.status == "Success" and (.organic_results[0].title | type == "string" and length > 0) and (.organic_results[0].link | type == "string" and length > 0)) then {status: .search_metadata.status, result: (.organic_results[0] | {title, link})} else error("SerpApi probe failed; consult serpapi-setup") end'
 ```
 
 The CLI embeds its jq implementation, so these commands do not require a jq installation. Account status alone does not verify search access. Apply the setup skill's success criteria to the search, including the exit status. Keep diagnostics free of raw account JSON, request URLs, and key values.

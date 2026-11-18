@@ -18,7 +18,7 @@ For an existing `SERPAPI_KEY` or a key loaded from an OS store, run the load ste
     'https://serpapi.com/search.json' \
     --data-urlencode 'api_key@-' \
     --data-urlencode 'engine=google_light' \
-    --data-urlencode 'q=coffee' \
+    --data-urlencode 'q=serpapi setup check' \
     --data-urlencode 'json_restrictor=search_metadata.status,organic_results[0].title,organic_results[0].link,error' \
     --output "$serpapi_response" --write-out 'HTTP %{http_code}\n' || {
     rm -f -- "$serpapi_response"
@@ -40,7 +40,7 @@ Each POSIX block runs in a subshell so failure leaves the calling terminal open.
     'https://serpapi.com/search.json' \
     --data-urlencode "api_key@${XDG_CONFIG_HOME:-$HOME/.config}/serpapi/api_key" \
     --data-urlencode 'engine=google_light' \
-    --data-urlencode 'q=coffee' \
+    --data-urlencode 'q=serpapi setup check' \
     --data-urlencode 'json_restrictor=search_metadata.status,organic_results[0].title,organic_results[0].link,error' \
     --output "$serpapi_response" --write-out 'HTTP %{http_code}\n' || {
     rm -f -- "$serpapi_response"
@@ -63,7 +63,7 @@ $serpapiResponse = [System.IO.Path]::GetTempFileName()
 try {
   $serpapiCurlKey = $env:SERPAPI_KEY.Replace('\', '\\').Replace('"', '\"')
   $serpapiCurlConfig = 'data-urlencode = "api_key=' + $serpapiCurlKey + '"'
-  $serpapiHttp = $serpapiCurlConfig | curl.exe -q --config - --silent --show-error --get --connect-timeout 10 --max-time 60 'https://serpapi.com/search.json' --data-urlencode 'engine=google_light' --data-urlencode 'q=coffee' --data-urlencode 'json_restrictor=search_metadata.status,organic_results[0].title,organic_results[0].link,error' --output $serpapiResponse --write-out '%{http_code}'
+  $serpapiHttp = $serpapiCurlConfig | curl.exe -q --config - --silent --show-error --get --connect-timeout 10 --max-time 60 'https://serpapi.com/search.json' --data-urlencode 'engine=google_light' --data-urlencode 'q=serpapi setup check' --data-urlencode 'json_restrictor=search_metadata.status,organic_results[0].title,organic_results[0].link,error' --output $serpapiResponse --write-out '%{http_code}'
   if ($LASTEXITCODE -ne 0) { throw 'cURL transport or HTTP request failed; consult serpapi-setup.' }
   if ($serpapiHttp -ne '200') { throw 'HTTP request failed; consult serpapi-setup.' }
   try { $serpapiData = Get-Content -LiteralPath $serpapiResponse -Raw | ConvertFrom-Json } catch { throw 'Response was not valid JSON; consult serpapi-setup.' }

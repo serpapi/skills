@@ -86,4 +86,4 @@ Use the client's current official MCP instructions to establish its transport, c
 
 ## Verify in the client
 
-After any reload, discover the SerpApi `search` tool and call it with `params={"engine":"google_light","q":"coffee"}` and `mode="compact"`, adapting to the discovered schema. Check both MCP error status and the returned API data. Require a result with a title and link. Registration, tool listing, an HTTP initialization response, or a successful CLI request does not complete MCP verification. If a fresh session is necessary, state that verification must finish there.
+After any reload, discover the SerpApi `search` tool and call it with `params={"engine":"google_light","q":"serpapi setup check"}` and `mode="compact"`, adapting to the discovered schema. Check both MCP error status and the returned API data. Require a result with a title and link. Registration, tool listing, an HTTP initialization response, or a successful CLI request does not complete MCP verification. If a fresh session is necessary, state that verification must finish there.

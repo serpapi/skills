@@ -28,10 +28,10 @@ Preserve credentials, other MCP entries, and scope. MCP needs no CLI login or lo
 
 ## Verify and resume
 
-Make one small real search with `engine=google_light`, `q=coffee`, or the original task's valid request. It may use one credit. The setup probes use JSON for automated status and field checks; resume agent tasks with `output=md`. Do not force a fresh crawl, paginate, or test every route by default.
+Make one small real search with `engine=google_light`, `q=serpapi setup check`, or the original task's valid request. It may use one credit. The setup probes use JSON for automated status and field checks; resume agent tasks with `output=md`. Do not force a fresh crawl, paginate, or test every route by default.
 
 1. Verify **through the selected route**: CLI executable/account then search; cURL HTTP status and JSON body; MCP discovery and tool invocation inside the target client. A separate HTTP request cannot verify a client's MCP connection.
-2. Require transport/process success and no API `error` or MCP `isError`. Decode JSON returned as MCP text; treat plain-text errors as failures. HTTP 200, exit code 0, login, or discovery alone is insufficient. The coffee probe must return a nonempty organic title and link. Empty results from another query are inconclusive; use the probe if needed.
+2. Require transport/process success and no API `error` or MCP `isError`. Decode JSON returned as MCP text; treat plain-text errors as failures. HTTP 200, exit code 0, login, or discovery alone is insufficient. The setup probe must return a nonempty organic title and link. Empty results from another query are inconclusive; use the probe if needed.
 3. After repair, repeat the corrected original operation through the same route. A passing probe with a failing task means access works but the task remains unresolved.
 4. Report the route, execution host, credential source/location without its value, checks passed, and anything pending. Keep the retrieval method available for future sessions; do not write a permanent verified flag.
 5. Resume the original [search](../serpapi-web-search/SKILL.md) or [extraction](../serpapi-extract/SKILL.md), discovering the skill by name if its sibling link is unavailable. If live calls are disallowed or results cannot be inspected, report verification pending.

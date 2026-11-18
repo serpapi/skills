@@ -70,6 +70,7 @@ def build_checks() -> list[Check]:
     check_in = (today + dt.timedelta(days=30)).isoformat()
     check_out = (today + dt.timedelta(days=32)).isoformat()
     return [
+        Check("Setup probe", {"engine": "google_light", "q": "serpapi setup check"}, ("organic_results[].title", "organic_results[].link")),
         Check("Google Light fields", {"engine": "google_light", "q": "coffee"}, ("organic_results[].title", "organic_results[].link", "organic_results[].snippet")),
         Check("Google fields", {"engine": "google", "q": "SerpApi"}, ("organic_results[].title", "organic_results[].link", "organic_results[].snippet")),
         Check("Google Light time filter", {"engine": "google_light", "q": "AI", "as_qdr": "w"}, ("search_parameters.as_qdr", "organic_results[]"), expected_values=(("search_parameters.as_qdr", "w"),)),
@@ -199,8 +200,18 @@ def validate(check: Check, data: Any) -> str | None:
 
 def run_check(check: Check, api_key: str) -> tuple[str, str | None]:
     try:
-        data = fetch(check.params, api_key, "markdown") if check.response_format == "markdown" else fetch(check.params, api_key)
-        error = validate(check, data)
+        for attempt in range(2):
+            params = {**check.params, "no_cache": "true"} if attempt else check.params
+            data = fetch(params, api_key, "markdown") if check.response_format == "markdown" else fetch(params, api_key)
+            error = validate(check, data)
+            if (
+                attempt == 0
+                and isinstance(data, dict)
+                and "hasn't returned any results" in str(data.get("error", ""))
+            ):
+                time.sleep(2)
+                continue
+            break
     except Exception as error:
         message = str(error)
     else:

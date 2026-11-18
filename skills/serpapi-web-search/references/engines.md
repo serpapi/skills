@@ -1,8 +1,8 @@
 # SerpApi engine catalog
 
-Snapshot of 163 SerpApi engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.
+Snapshot of 165 SerpApi engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.
 
-Links, required inputs, and counts are refreshed from official docs by `scripts/refresh_engine_catalog.py` in the source repository. Descriptions and result mappings are curated. Discover newer engines through [the live documentation index](https://serpapi.com/llms.txt).
+Engines, required inputs, and counts are refreshed from the SerpApi Playground by `scripts/refresh_engine_catalog.py` in the source repository. Descriptions and result mappings are curated. Discover newer engines through [the live documentation index](https://serpapi.com/llms.txt).
 
 ## Airbnb (1 engine)
 
@@ -138,7 +138,7 @@ Links, required inputs, and counts are refreshed from official docs by `scripts/
 | [`glassdoor_jobs`](https://serpapi.com/glassdoor-jobs-api.md) | Glassdoor Jobs API | — |
 | [`glassdoor_reviews`](https://serpapi.com/glassdoor-reviews-api.md) | Glassdoor Reviews API | employer_id |
 
-## Google (71 engines)
+## Google (72 engines)
 
 | Engine | Description | Required inputs |
 |---|---|---|
@@ -151,6 +151,7 @@ Links, required inputs, and counts are refreshed from official docs by `scripts/
 | [`google_ai_overview`](https://serpapi.com/google-ai-overview-api.md) | Google AI Overview results | page_token |
 | [`google_autocomplete`](https://serpapi.com/google-autocomplete-api.md) | Google search autocomplete suggestions | q |
 | [`google_books`](https://serpapi.com/google-books-api.md) | Google Books API | q |
+| [`google_event_details`](https://serpapi.com/google-event-details-api) | Google event details | event_token |
 | [`google_events`](https://serpapi.com/google-events-api.md) | Google Events search | q |
 | [`google_finance`](https://serpapi.com/google-finance-api.md) | Google Finance stock/market data | q |
 | [`google_finance_autocomplete`](https://serpapi.com/google-finance-autocomplete-api.md) | Google Finance Autocomplete API | q |
@@ -312,12 +313,13 @@ Links, required inputs, and counts are refreshed from official docs by `scripts/
 | [`walmart_product_sellers`](https://serpapi.com/walmart-product-sellers-api) | Walmart product sellers | product_id, store_id |
 | [`walmart_seller`](https://serpapi.com/walmart-seller-api.md) | Walmart Seller API | catalog_seller_id |
 
-## Yahoo (4 engines)
+## Yahoo (5 engines)
 
 | Engine | Description | Required inputs |
 |---|---|---|
 | [`yahoo`](https://serpapi.com/yahoo-search-api.md) | Yahoo! Search results | p |
 | [`yahoo_images`](https://serpapi.com/yahoo-images-api.md) | Yahoo! Images results | p |
+| [`yahoo_shopping`](https://serpapi.com/yahoo-shopping-search-api.md) | Yahoo! Shopping results | p |
 | [`yahoo_trends`](https://serpapi.com/yahoo-trends-api.md) | Yahoo! Trends API | — |
 | [`yahoo_videos`](https://serpapi.com/yahoo-videos-api.md) | Yahoo! Videos results | p |
 

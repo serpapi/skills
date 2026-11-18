@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Check catalog coverage, request examples, and structured response paths."""
+"""Check request examples and response paths against live schemas, and report catalog drift."""
 
 from __future__ import annotations
 
 import ast
-import concurrent.futures
 import datetime as dt
 import functools
+import html
 import json
 import re
 import shlex
@@ -15,26 +15,19 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-from bs4 import BeautifulSoup
-
-from doc_contracts import DOCUMENTS, MARKDOWN, ROOT, SKILL_ROOT, code_blocks, inline_code, json_samples, load_yaml, matching_paths, response_paths, section, table_rows
+from doc_contracts import DOCUMENTS, ROOT, SKILL_ROOT, code_blocks, inline_code, is_table_separator, json_samples, matching_paths, response_paths, section, table_rows
 
 CATALOG_PATH = SKILL_ROOT / "references/engines.md"
 SKILL_PATH = SKILL_ROOT / "SKILL.md"
 RESPONSE_PATH = CATALOG_PATH
-LLMS_URL = "https://serpapi.com/llms.txt"
-DOC_URL_RE = re.compile(r"https://serpapi\.com/[a-z0-9-]+\.md")
+RESULT_KEY_HEADING = "## Result Key by Engine"
+PLAYGROUND_URL = "https://serpapi.com/playground"
 ENGINE_RE = re.compile(r"\bengine[\"']?\s*[=:]\s*[\"']?([a-z0-9_]+)")
-NESTED_ENGINE_DOCS = {
-    "google_about_this_result": "https://serpapi.com/google-about-this-result",
-    "google_ads_transparency_center_ad_details": "https://serpapi.com/google-ads-transparency-center-ad-details",
-    "google_jobs_listing": "https://serpapi.com/google-jobs-listing-api",
-    "google_maps_photo_meta": "https://serpapi.com/google-maps-photo-meta-api",
-    "google_scholar_cite": "https://serpapi.com/google-scholar-cite-api",
-    "google_shopping_filters": "https://serpapi.com/google-shopping-filters-api",
-    "google_trends_news": "https://serpapi.com/google-trends-news",
-    "walmart_product_sellers": "https://serpapi.com/walmart-product-sellers-api",
-}
+# A page with fewer engines or no core engine is treated as partial, not as mass removal.
+MIN_ENGINES = 100
+CORE_ENGINES = {"google", "google_light"}
+IGNORED_ENGINES = {"google_scholar_profiles"}  # Discontinued upstream but still in the Playground.
+LEGACY_GROUPS = {"old_version_parameters"}  # Superseded parameters that still carry required flags.
 EXTRA_RESPONSE_DOCS = {
     "google": ("https://serpapi.com/direct-answer-box-api",),
     "google_maps": ("https://serpapi.com/maps-place-results",),
@@ -57,114 +50,55 @@ def fetch(url: str) -> str:
 @dataclass
 class EngineDoc:
     name: str
-    url: str
-    descriptions: dict[str, str]
+    supported: set[str]
     required: set[str]
-    text: str
+    url: str = ""
     paths: set[str] = field(default_factory=set)
-    title: str | None = None
-
-    @property
-    def supported(self) -> set[str]:
-        return set(self.descriptions)
 
 
-def parse_engine_doc(url: str, text: str, engine: str | None = None) -> EngineDoc:
-    descriptions = {}
-    required = set()
-    if url.endswith(".md"):
-        meta = load_yaml(text.split("---", 2)[1])
-        engine = meta["engine"]
-        for _, cells in table_rows(section(text, "## API Parameters")):
-            if cells[0] == "Parameter":
-                continue
-            if len(cells) < 3 or not re.fullmatch(r"\x60[A-Za-z_][A-Za-z0-9_]*\x60", cells[0]):
-                raise ValueError(f"unparsed parameter row in {url}: {cells}")
-            name = cells[0].strip(chr(96))
-            if name in descriptions:
-                raise ValueError(f"duplicate parameter {name} in {url}")
-            descriptions[name] = "|".join(cells[2:])
-            if "Yes" in cells[1]:
-                required.add(name)
-    else:
-        soup = BeautifulSoup(text, "html.parser")
-        if f"engine={engine}" not in text:
-            raise ValueError(f"missing engine identifier in {url}")
-        for node in soup.select("p.param-name"):
-            name = node.get_text(strip=True)
-            parent = node.parent
-            descriptions[name] = parent.get_text(" ", strip=True)
-            marker = parent.select_one(".param-req")
-            if marker and marker.get_text(strip=True) == "Required":
-                required.add(name)
-    if not engine or not {"engine", "api_key"} <= set(descriptions):
-        raise ValueError(f"incomplete parameter schema in {url}")
-    paths = set().union(*(response_paths(sample) for sample in json_samples(text)))
-    return EngineDoc(engine, url, descriptions, required, text, paths)
-
-
-def documentation_titles(text: str) -> dict[str, str]:
-    titles = {}
-    for token in MARKDOWN.parse(text):
-        if token.type != "inline" or not token.children:
-            continue
-        children = token.children
-        for index, child in enumerate(children):
-            if child.type != "link_open":
-                continue
-            url = child.attrGet("href")
-            if not url or not DOC_URL_RE.fullmatch(url):
-                continue
-            label = []
-            for part in children[index + 1:]:
-                if part.type == "link_close":
-                    break
-                if part.type in {"text", "code_inline"}:
-                    label.append(part.content)
-                elif part.type in {"softbreak", "hardbreak"}:
-                    label.append(" ")
-            titles[url] = re.sub(r"\s+", " ", "".join(label).replace("|", "")).strip()
-    return titles
-
-
-def load_engine_docs(errors: list[str] | None = None) -> dict[str, EngineDoc]:
-    failures: list[str] = []
-    documentation = section(fetch(LLMS_URL), "## API Documentation")
-    title_by_url = documentation_titles(documentation)
-    urls = sorted(set(DOC_URL_RE.findall(documentation)))
-    if not urls:
-        raise ValueError("llms.txt contains no API Markdown links")
-    def read(url: str, engine: str | None = None) -> EngineDoc | None:
+def parse_playground(page: str) -> dict[str, EngineDoc]:
+    engines = None
+    for props in re.findall(r'data-react-props="([^"]*)"', page):
         try:
-            return parse_engine_doc(url, fetch(url), engine)
-        except Exception as error:
-            failures.append(f"{url}: {error}")
-            return None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as executor:
-        docs = list(executor.map(read, urls))
-    by_engine = {}
-    for doc in docs:
-        if doc is None:
+            engines = json.loads(html.unescape(props)).get("parameters")
+        except (ValueError, AttributeError):
             continue
-        doc.title = title_by_url.get(doc.url)
-        if doc.name in by_engine:
-            failures.append(f"duplicate canonical docs for {doc.name}")
+        if isinstance(engines, dict):
+            break
+    if not isinstance(engines, dict):
+        raise ValueError("Playground page has no engine parameter data")
+    docs = {}
+    for name, groups in engines.items():
+        if name in IGNORED_ENGINES or not re.fullmatch(r"[a-z0-9_]+", name) or not isinstance(groups, dict):
             continue
-        by_engine[doc.name] = doc
-    for engine, url in NESTED_ENGINE_DOCS.items():
-        if engine not in by_engine:
-            doc = read(url, engine)
-            if doc is not None:
-                by_engine[engine] = doc
-    if errors is not None:
-        errors.extend(failures)
-    elif failures:
-        raise ValueError("Incomplete engine documentation: " + "; ".join(sorted(failures)))
-    return by_engine
+        params = {}
+        for group, content in groups.items():
+            if group not in LEGACY_GROUPS and isinstance(content, dict) and isinstance(content.get("parameters"), dict):
+                params.update(content["parameters"])
+        required = {key for key, value in params.items() if isinstance(value, dict) and value.get("required") is True}
+        docs[name] = EngineDoc(name, set(params) | {"engine", "api_key"}, required | {"engine", "api_key"})
+    missing = CORE_ENGINES - set(docs)
+    if len(docs) < MIN_ENGINES or missing:
+        raise ValueError(f"incomplete Playground data: {len(docs)} engines, missing core engines {sorted(missing)}")
+    return docs
+
+
+def load_playground() -> dict[str, EngineDoc]:
+    return parse_playground(fetch(PLAYGROUND_URL))
+
+
+def parse_row(line: str) -> tuple[str, str, str, str]:
+    cells = line.split("|")[1:-1]
+    if len(cells) != 3 or not all(cell.strip() for cell in cells):
+        raise ValueError("malformed catalog row")
+    match = re.fullmatch(r"\s*\[\x60?([a-z0-9_]+)\x60?\]\((https://serpapi\.com/[a-z0-9.-]+)\)\s*", cells[0])
+    if not match:
+        raise ValueError("engine must link to its canonical docs")
+    return match[1], match[2], cells[1].strip(), cells[2]
 
 
 def parse_catalog(text: str) -> tuple[dict[str, tuple[str, set[str]]], list[str]]:
-    text = text.split("## Result Key by Engine", 1)[0]
+    text = text.split(RESULT_KEY_HEADING, 1)[0]
     rows, errors, counts = {}, [], {}
     section_name = ""
     for number, line in enumerate(text.splitlines(), 1):
@@ -174,18 +108,14 @@ def parse_catalog(text: str) -> tuple[dict[str, tuple[str, set[str]]], list[str]
             counts[section_name] = [int(heading[2]), 0]
         if not line.startswith("|") or line.startswith(("| Engine |", "|---")):
             continue
-        cells = line.split("|")[1:-1]
-        if len(cells) != 3 or not all(cell.strip() for cell in cells):
-            errors.append(f"line {number}: malformed catalog row")
+        try:
+            engine, url, _, required = parse_row(line)
+        except ValueError as error:
+            errors.append(f"line {number}: {error}")
             continue
-        match = re.fullmatch(r"\s*\[\x60?([a-z0-9_]+)\x60?\]\((https://serpapi\.com/[a-z0-9.-]+)\)\s*", cells[0])
-        if not match:
-            errors.append(f"line {number}: engine must link to its canonical docs")
-            continue
-        engine, url = match.groups()
         if engine in rows:
             errors.append(f"duplicate catalog engine: {engine}")
-        rows[engine] = (url, set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", cells[2])))
+        rows[engine] = (url, set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", required)))
         if not section_name:
             errors.append(f"line {number}: engine outside a counted section")
         else:
@@ -203,35 +133,218 @@ class Invocation:
     origin: str
 
 
+def shell_token_groups(source: str, origin: str) -> list[list[tuple[str, bool]]]:
+    # Substitutions contribute a dynamic word to argv and a separate group to inspect.
+    word_part = r"""(?:[^\s"'\\;&|()<>$]|\$(?!\())+|\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'"""
+    pattern = re.compile(rf"""
+        [^\S\n]+
+        | (?P<arithmetic>\$?\(\()
+        | (?P<substitution>[<>$]\()
+        | (?P<redirect>\d*(?:<<<|<<-?|>>|<>|>&|<&|>\||[<>])|&>>?)
+        | (?P<separator>\n|[;&|]+|[()])
+        | (?P<word>(?:{word_part})+)
+    """, re.VERBOSE)
+    arithmetic_part = re.compile(r"""\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\$\(\(|\$\(|[()]|[^()"'\\$]+|\$""")
+    groups = []
+
+    def scan(position: int, substitution: str = "") -> tuple[list[tuple[str, bool]], int]:
+        tokens, word, redirect, depth = [], [], None, 0
+        heredocs, quoted_word = [], False
+
+        def finish_word():
+            nonlocal redirect, quoted_word
+            if word:
+                if redirect is None:
+                    tokens.append(("".join(word), False))
+                else:
+                    if re.fullmatch(r"\d*<<-?", redirect):
+                        heredocs.append(("".join(word), redirect.endswith("-"), quoted_word))
+                    redirect = None
+                word.clear()
+            quoted_word = False
+
+        while position < len(source):
+            if source.startswith("\\\n", position):
+                position += 2
+                continue
+            if source[position] == "#" and not word:
+                end = source.find("\n", position)
+                position = len(source) if end < 0 else end
+                continue
+            match = pattern.match(source, position)
+            if match is None:
+                raise ValueError(f"{origin}: invalid shell quoting or escape")
+            position = match.end()
+            kind, raw = match.lastgroup, match.group()
+            if kind == "word":
+                for part in re.findall(word_part, raw):
+                    if not part.startswith("'"):
+                        part = re.sub(r"\\[\s\S]", lambda escape: "" if escape.group() == "\\\n" else escape.group(), part)
+                    if part:
+                        quoted_word |= part.startswith(("'", '"', "\\"))
+                        word.append(shlex.split(part)[0])
+                continue
+            if kind == "arithmetic":
+                arithmetic_depth = 2
+                arithmetic_groups_start = len(groups)
+                while arithmetic_depth > 1:
+                    part = arithmetic_part.match(source, position)
+                    if part is None:
+                        break
+                    position = part.end()
+                    if part.group() == "$(":
+                        group_index = len(groups)
+                        nested, position = scan(position, substitution="command substitution")
+                        groups.insert(group_index, nested)
+                    elif part.group() == "$((":
+                        arithmetic_depth += 2
+                    elif part.group() == "(":
+                        arithmetic_depth += 1
+                    elif part.group() == ")":
+                        arithmetic_depth -= 1
+                if arithmetic_depth == 1 and source.startswith(")", position):
+                    position += 1
+                    word.append("$ARITHMETIC")
+                    continue
+                if raw.startswith("$"):
+                    raise ValueError(f"{origin}: unclosed arithmetic expression")
+                # Without an adjacent closing pair, (( opens nested subshells.
+                del groups[arithmetic_groups_start:]
+                position, kind, raw = match.start() + 1, "separator", "("
+            if kind == "substitution":
+                group_index = len(groups)
+                substitution_kind = "command" if raw == "$(" else "process"
+                nested, position = scan(position, substitution=f"{substitution_kind} substitution")
+                groups.insert(group_index, nested)
+                word.append(f"${substitution_kind.upper()}_SUBSTITUTION")
+                continue
+            finish_word()
+            if kind is None:
+                continue
+            if redirect is not None:
+                raise ValueError(f"{origin}: missing target for {redirect}")
+            if kind == "redirect":
+                redirect = raw
+                continue
+            if raw == "\n" and heredocs:
+                for delimiter, strip_tabs, quoted in heredocs:
+                    body_start = position
+                    while position < len(source):
+                        line_start = position
+                        end = source.find("\n", position)
+                        if end < 0:
+                            end = len(source)
+                        line = source[position:end]
+                        position = min(end + 1, len(source))
+                        while not quoted and (len(line) - len(line.rstrip("\\"))) % 2:
+                            end = source.find("\n", position)
+                            if end < 0:
+                                end = len(source)
+                            line = line[:-1] + source[position:end]
+                            position = min(end + 1, len(source))
+                        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                            break
+                    else:
+                        raise ValueError(f"{origin}: unclosed here-document {delimiter}")
+                    if not quoted:
+                        cursor = body_start
+                        while cursor < line_start:
+                            expansion = re.search(r"\\[\s\S]|\$\((?!\()", source[cursor:line_start])
+                            if expansion is None:
+                                break
+                            cursor += expansion.end()
+                            if expansion.group().startswith("\\"):
+                                continue
+                            group_index = len(groups)
+                            nested, cursor = scan(cursor, substitution="command substitution")
+                            if cursor > line_start:
+                                raise ValueError(f"{origin}: unclosed command substitution in here-document")
+                            groups.insert(group_index, nested)
+                heredocs.clear()
+            if substitution:
+                if raw == "(":
+                    depth += 1
+                elif raw == ")":
+                    if depth == 0:
+                        return tokens, position
+                    depth -= 1
+            tokens.append((raw, True))
+        finish_word()
+        if redirect is not None:
+            raise ValueError(f"{origin}: missing target for {redirect}")
+        if heredocs:
+            raise ValueError(f"{origin}: unclosed here-document {heredocs[0][0]}")
+        if substitution:
+            raise ValueError(f"{origin}: unclosed {substitution}")
+        return tokens, position
+
+    tokens, _ = scan(0)
+    return [tokens, *groups]
+
+
 def shell_invocations(source: str, origin: str) -> list[Invocation]:
-    # Preserve command boundaries, including newlines, before tokenizing words.
-    source = source.replace("\\\n", " ")
     calls = []
-    for line in source.splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
-        lexer.whitespace_split = True
-        tokens = list(lexer)
-        for index, token in enumerate(tokens):
-            is_cli = token == "serpapi" and tokens[index + 1:index + 2] == ["search"]
+    for tokens in shell_token_groups(source, origin):
+        for index, (token, _) in enumerate(tokens):
+            command = [value for value, _ in tokens[index + 1:index + 2]]
+            is_search = token == "serpapi" and command == ["search"]
+            is_extract = token == "serpapi" and command in (["extract"], ["map"], ["crawl"])
+            is_cli = is_search or is_extract
             if not is_cli and token != "curl":
                 continue
-            params = {}
+            command_params = {}
+            if is_extract:
+                command_params = {"engine": "extract"}
+                if command[0] in {"map", "crawl"}:
+                    command_params["mode"] = command[0]
+            params = command_params.copy()
+            help_requested, extra_argument = False, False
             following = iter(tokens[index + (2 if is_cli else 1):])
-            for arg in following:
-                if arg in {";", "&", "&&", "|", "||", "(", ")"}:
+            for arg, separator in following:
+                if separator:
                     break
-                if arg in {"--jq", "--fields", "--max-pages", "--api-key"}:
-                    value = next(following, None)
-                    if value is None:
+                flag = arg.split("=", 1)[0]
+                if (is_cli and flag in {"--help", "-h"}) or (is_extract and flag == "--debug"):
+                    value = arg.split("=", 1)[1].lower() if "=" in arg else "true"
+                    if value not in {"true", "false", "t", "f", "1", "0"}:
+                        raise ValueError(f"{origin}: invalid boolean value for {flag}")
+                    if flag != "--debug":
+                        help_requested = value in {"true", "t", "1"}
+                    continue
+                if is_extract and arg.startswith("-") and flag not in {"--jq", "--fields", "--timeout", "--api-key", "--debug"}:
+                    raise ValueError(f"{origin}: unsupported {command[0]} flag {flag}")
+                if is_extract and flag in {"--jq", "--fields", "--timeout", "--api-key"} and "=" in arg:
+                    if flag == "--fields":
+                        params["json_restrictor"] = arg.split("=", 1)[1]
+                    continue
+                if arg in {"--jq", "--fields", "--max-pages", "--timeout", "--api-key"}:
+                    entry = next(following, None)
+                    if entry is None or entry[1]:
                         raise ValueError(f"{origin}: missing value for {arg}")
                     if arg == "--fields":
-                        params["json_restrictor"] = value
+                        params["json_restrictor"] = entry[0]
+                    continue
+                if is_extract and not arg.startswith("-") and not re.match(r"[A-Za-z_][A-Za-z0-9_]*=", arg):
+                    if "url" in params:
+                        extra_argument = True
+                    else:
+                        params["url"] = arg
                     continue
                 if not is_cli and arg.startswith("https://serpapi.com/search"):
                     params.update(dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(arg).query)))
                 if re.match(r"[A-Za-z_][A-Za-z0-9_]*=", arg):
                     key, value = arg.split("=", 1)
+                    if is_extract and key == "url" and "url" in params:
+                        extra_argument = True
                     params[key] = value
+            if help_requested:
+                continue
+            if extra_argument:
+                raise ValueError(f"{origin}: {command[0]} takes one URL; additional arguments must be key=value pairs")
+            for key, value in command_params.items():
+                if not dynamic(params[key]) and params[key].lower() != value:
+                    raise ValueError(f"{origin}: {command[0]} requires {key}={value}")
+                params[key] = value
             if params:
                 calls.append(Invocation(params, origin))
     return calls
@@ -265,7 +378,7 @@ def document_invocations(path, text: str, engines: set[str]) -> list[Invocation]
                 calls.append(Invocation({key: str(item).lower() if isinstance(item, bool) else str(item) for key, item in value.items()}, origin))
     for fragment in inline_code(text):
         origin = str(path.relative_to(ROOT)) + " (inline)"
-        if fragment.startswith(("serpapi search ", "curl ")):
+        if fragment.startswith(("serpapi search ", "serpapi extract ", "serpapi map ", "serpapi crawl ", "curl ")):
             calls.extend(shell_invocations(fragment, origin))
         elif fragment.split(" ", 1)[0] in engines and "=" in fragment:
             calls.extend(shell_invocations("serpapi search engine=" + fragment, origin))
@@ -275,7 +388,14 @@ def document_invocations(path, text: str, engines: set[str]) -> list[Invocation]
 def document_engine_references(text: str) -> set[str]:
     references = set(ENGINE_RE.findall(text))
     columns = []
-    for _, cells in table_rows(text):
+    source_lines = text.splitlines()
+    previous_line = None
+    for number, cells in table_rows(text):
+        if previous_line is not None:
+            between = source_lines[previous_line:number - 1]
+            if any(not is_table_separator(line) for line in between):
+                columns = []
+        previous_line = number
         headers = [index for index, cell in enumerate(cells) if cell in {"Engine", "Engine Category", "Primary Engine", "Secondary Engines"}]
         if headers:
             columns = headers
@@ -302,8 +422,6 @@ def validate_invocation(call: Invocation, docs: dict[str, EngineDoc]) -> list[st
         return [f"unknown engine {engine}"]
     doc, params, errors = docs[engine], call.params, []
     allowed = doc.supported | {"api_key"}
-    if engine == "google_light":
-        allowed.add("as_qdr")  # Covered by the live value-echo check.
     errors.extend(f"unsupported {engine} parameter {key}" for key in sorted(set(params) - allowed))
     required = doc.required - {"engine", "api_key"}
     errors.extend(f"{engine} requires {key}" for key in sorted(required) if key not in params or params[key] == "")
@@ -323,6 +441,16 @@ def validate_invocation(call: Invocation, docs: dict[str, EngineDoc]) -> list[st
             errors.append(f"invalid {engine} {key}={value}; expected {sorted(enum)}")
         if key in {"start", "num", "page", "adults"} and not re.fullmatch(r"\d+", value):
             errors.append(f"{key} must be an integer")
+        if engine == "extract" and key == "max_pages" and not (re.fullmatch(r"\d+", value) and 1 <= int(value) <= 100):
+            errors.append(f"invalid max_pages={value}; expected an integer from 1 to 100")
+        if engine == "extract" and key == "url" and value != "URL":
+            try:
+                url = urllib.parse.urlsplit(value)
+                valid_url = url.scheme in {"http", "https"} and bool(url.hostname)
+            except ValueError:
+                valid_url = False
+            if not valid_url:
+                errors.append("extract url must be an absolute http or https URL")
         if engine == "google_light" and key == "as_qdr" and not re.fullmatch(r"[dwmy](?:[1-9][0-9]*)?", value):
             errors.append(f"invalid as_qdr={value}")
         if engine == "google" and key == "tbs" and value.startswith("qdr:") and not re.fullmatch(r"qdr:[hdwmy](?:[1-9][0-9]*)?", value):
@@ -343,7 +471,7 @@ def validate_invocation(call: Invocation, docs: dict[str, EngineDoc]) -> list[st
 
 def response_claims() -> list[tuple[str, str]]:
     claims = []
-    for _, cells in table_rows(section(RESPONSE_PATH.read_text(), "## Result Key by Engine")):
+    for _, cells in table_rows(section(RESPONSE_PATH.read_text(), RESULT_KEY_HEADING)):
         if cells[0] == "Engine Category":
             continue
         if len(cells) != 2:
@@ -369,11 +497,11 @@ def check_response_claims(claims, docs, errors) -> int:
     checked = 0
     loaded_paths, failed_urls = {}, set()
     for engine, claim in claims:
-        if engine not in docs:
-            errors.append(f"{engine}: cannot verify response path {claim} without a loaded schema")
+        doc = docs.get(engine)
+        if doc is None or not doc.url:
+            errors.append(f"{engine}: cannot verify response path {claim} without a catalog row linking its documentation")
             continue
-        doc = docs[engine]
-        urls = ([doc.url.removesuffix(".md")] if doc.url.endswith(".md") else []) + list(EXTRA_RESPONSE_DOCS.get(engine, ()))
+        urls = [doc.url, *([doc.url.removesuffix(".md")] if doc.url.endswith(".md") else []), *EXTRA_RESPONSE_DOCS.get(engine, ())]
         for url in urls:
             if matching_paths(claim, doc.paths):
                 break
@@ -390,68 +518,54 @@ def check_response_claims(claims, docs, errors) -> int:
         if matching_paths(claim, doc.paths):
             checked += 1
         elif failed_urls.intersection(urls):
-            errors.append(f"{engine}: cannot verify response path {claim} because supplemental documentation is unavailable")
+            errors.append(f"{engine}: cannot verify response path {claim} because its documentation is unavailable")
         else:
             checked += 1
             errors.append(f"{engine}: response path {claim} not found in structured official examples ({doc.url})")
     return checked
 
 
+def catalog_drift(catalog: dict[str, tuple[str, set[str]]], docs: dict[str, EngineDoc]) -> list[str]:
+    added = sorted(set(docs) - set(catalog))
+    removed = sorted(set(catalog) - set(docs))
+    changed = sorted(engine for engine, (_, required) in catalog.items() if engine in docs and required != docs[engine].required - {"engine", "api_key"})
+    drift = []
+    if added:
+        drift.append(f"Playground engines not in the snapshot ({len(added)}): {', '.join(added)}")
+    if removed:
+        drift.append(f"snapshot engines no longer in the Playground ({len(removed)}): {', '.join(removed)}")
+    if changed:
+        drift.append(f"required inputs changed ({len(changed)}): {', '.join(changed)}")
+    return drift
+
+
 def main() -> int:
     try:
         catalog, errors = parse_catalog(CATALOG_PATH.read_text())
-        load_failures = []
-        docs = load_engine_docs(load_failures)
+        docs = load_playground()
     except Exception as error:
         print(f"Catalog source/parse failure: {error}", file=sys.stderr)
         return 1
-    linked_urls = {
-        re.sub(r"\.md$", "", url)
-        for url, _ in catalog.values()
-    }
-    unlinked_failures = []
-    for failure in load_failures:
-        url, separator, _ = failure.partition(": ")
-        if separator and url.startswith("https://serpapi.com/") and re.sub(r"\.md$", "", url) not in linked_urls:
-            unlinked_failures.append(failure)
-        else:
-            errors.append(failure)
-    if unlinked_failures:
-        print(
-            "Unlinked documentation page failed (reported without failing this check; refresh refuses to write on any source failure): "
-            + "; ".join(sorted(unlinked_failures))
-        )
-    additions = sorted(set(docs) - set(catalog))
-    if additions:
-        print(f"Additive catalog drift: {len(additions)} documented engines are not in the snapshot: {', '.join(additions)}.")
-        print(
-            "Run scripts/refresh_engine_catalog.py to review the additions. "
-            "This checker fails for catalog-linked page failures; refresh refuses to write if any page fails."
-        )
-    errors.extend(f"catalog engine without a loaded current schema: {name}" for name in sorted(set(catalog) - set(docs)))
-    for engine, (url, params) in catalog.items():
-        if engine not in docs:
-            continue
-        doc = docs[engine]
-        if url != doc.url:
-            errors.append(f"{engine}: canonical link should be {doc.url}")
-        errors.extend(f"{engine}: unsupported catalog parameter {key}" for key in params - doc.supported)
-        errors.extend(f"{engine}: catalog omits required parameter {key}" for key in doc.required - params - {"engine", "api_key"})
+    drift = catalog_drift(catalog, docs)
+    if drift:
+        print("Catalog drift, reported without failing this check (the weekly refresh or scripts/refresh_engine_catalog.py updates the snapshot):")
+        for line in drift:
+            print(f"- {line}")
+    for engine, (url, _) in catalog.items():
+        if engine in docs:
+            docs[engine].url = url
     calls = []
     for path in DOCUMENTS:
         try:
             text = path.read_text()
             calls.extend(document_invocations(path, text, set(docs) | set(catalog)))
-            for engine in document_engine_references(text) - set(docs) - set(catalog):
+            # Generated rows belong to the refresh; only the curated part of the catalog names engines by hand.
+            curated = text.partition(RESULT_KEY_HEADING)[2] if path == CATALOG_PATH else text
+            for engine in document_engine_references(curated) - set(docs):
                 errors.append(f"{path.relative_to(ROOT)}: unknown engine {engine}")
         except Exception as error:
             errors.append(f"{path.relative_to(ROOT)}: {error}")
-    checked_calls = 0
     for call in calls:
-        if call.params.get("engine") in catalog and call.params["engine"] not in docs:
-            errors.append(f"{call.origin}: request cannot be verified without the {call.params['engine']} schema")
-            continue
-        checked_calls += 1
         errors.extend(f"{call.origin}: {error}" for error in validate_invocation(call, docs))
     try:
         claims = response_claims()
@@ -463,7 +577,7 @@ def main() -> int:
         print("Catalog and contract checks failed:", file=sys.stderr)
         for error in sorted(set(errors)):
             print(f"- {error}", file=sys.stderr)
-    print(f"Checked {len(set(catalog) & set(docs))}/{len(catalog)} catalog rows against {len(docs)} loaded engines, {checked_calls}/{len(calls)} request examples across {len(DOCUMENTS)} Markdown files, and {checked_claims}/{len(claims)} response paths.")
+    print(f"Checked {len(calls)} request examples across {len(DOCUMENTS)} Markdown files and {checked_claims}/{len(claims)} response paths against {len(docs)} Playground engines.")
     print("Dynamic values and prose are not executable contracts.")
     return int(bool(errors))
 

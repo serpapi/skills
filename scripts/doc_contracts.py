@@ -135,13 +135,20 @@ def section(text: str, heading: str) -> str:
     return "\n".join(lines[start:end]).strip()
 
 
+def is_table_separator(line: str) -> bool:
+    if not line.lstrip().startswith("|"):
+        return False
+    cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+    return all(re.fullmatch(r":?-+:?", cell.replace(" ", "")) for cell in cells)
+
+
 def table_rows(text: str) -> list[tuple[int, list[str]]]:
     result = []
     for number, line in enumerate(text.splitlines(), 1):
         if not line.lstrip().startswith("|"):
             continue
         cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
-        if all(re.fullmatch(r":?-+:?", cell.replace(" ", "")) for cell in cells):
+        if is_table_separator(line):
             continue
         result.append((number, cells))
     return result
