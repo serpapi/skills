@@ -88,7 +88,7 @@ def render_catalog(existing, engines, links, titles):
     for name in sorted(set(engines) & set(links)):
         groups.setdefault(name.split("_", 1)[0].title(), []).append(name)
     total = sum(len(names) for names in groups.values())
-    lines = ["# SerpApi engine catalog", "", f"Snapshot of {total} SerpApi engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.", "", "Engines, required inputs, and counts are refreshed from the SerpApi Playground by `scripts/refresh_engine_catalog.py` in the source repository. Descriptions and result mappings are curated. Discover newer engines through [the live documentation index](https://serpapi.com/llms.txt)."]
+    lines = ["# SerpApi engine catalog", "", f"Snapshot of {total} SerpApi engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.", "", "If an engine isn't listed, check [the live documentation index](https://serpapi.com/llms.txt)."]
     for group, names in groups.items():
         count = len(names)
         lines += ["", f"## {group} ({count} {'engine' if count == 1 else 'engines'})", "", "| Engine | Description | Required inputs |", "|---|---|---|"]

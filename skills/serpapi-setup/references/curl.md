@@ -50,7 +50,7 @@ Each POSIX block runs in a subshell so failure leaves the calling terminal open.
 )
 ```
 
-The file must contain the key with no trailing newline. The included save script writes that format. cURL documents both forms under [data-urlencode](https://curl.se/docs/manpage.html#--data-urlencode). `-q` disables an ambient curlrc; do not add verbose/trace output, redirects, or `--insecure` to these credentialed requests.
+The file must contain the key with no trailing newline. The included save script writes that format. `-q` disables an ambient curlrc; do not add verbose/trace output, redirects, or `--insecure` to these credentialed requests.
 
 ## Native Windows PowerShell
 

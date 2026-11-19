@@ -2,7 +2,7 @@
 
 Snapshot of 165 SerpApi engines. Prefer `_light` variants for faster, smaller responses. Read the selected engine's MCP resource or linked docs for conditional requirements and optional parameters. A dash means no unconditional input besides engine and authentication.
 
-Engines, required inputs, and counts are refreshed from the SerpApi Playground by `scripts/refresh_engine_catalog.py` in the source repository. Descriptions and result mappings are curated. Discover newer engines through [the live documentation index](https://serpapi.com/llms.txt).
+If an engine isn't listed, check [the live documentation index](https://serpapi.com/llms.txt).
 
 ## Airbnb (1 engine)
 

@@ -35,7 +35,7 @@ serpapi_load_key() {
 serpapi_load_key
 ```
 
-Then run the selected route in that same process. Verify access with a real request; successful retrieval alone does not validate the key. `security help add-generic-password` documents the hidden prompt.
+Then run the selected route in that same process. Verify access with a real request; successful retrieval alone does not validate the key.
 
 ## Linux Secret Service
 
@@ -61,7 +61,7 @@ See the [secret-tool manual](https://manpages.debian.org/bookworm/libsecret-tool
 
 ## Windows encrypted storage
 
-On native Windows, PowerShell's [ConvertFrom-SecureString](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/convertfrom-securestring) uses DPAPI when no encryption key is supplied. Keep the encrypted file in the current user's local application data. This recipe is Windows-only; do not assume the same protection on other platforms.
+On native Windows, `ConvertFrom-SecureString` uses DPAPI when no encryption key is supplied. Keep the encrypted file in the current user's local application data. Do not assume the same protection on other platforms.
 
 Use [save-key.ps1](../scripts/save-key.ps1) for a masked Windows password dialog when an agent's terminal cannot accept user input. Resolve the helper's absolute path inside the installed skill, then launch it directly on the user's Windows desktop:
 
@@ -73,7 +73,7 @@ This invokes the script in a single-threaded apartment for the dialog. Do not la
 
 When Python or another intermediate process launches `powershell.exe` from a PowerShell 7 environment, remove `PSModulePath` from the child environment only. Otherwise Windows PowerShell 5.1 can try to load incompatible PowerShell 7 modules and fail at `ConvertTo-SecureString`. See [Microsoft's module-path guidance](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_psmodulepath#starting-windows-powershell-from-powershell-7). A direct PowerShell 7 launch handles this itself.
 
-The helper uses a [masked textbox](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.textbox.usesystempasswordchar), writes DPAPI ciphertext to `%LOCALAPPDATA%\SerpApi\api-key.dpapi`, and refuses blank input, existing files, and symbolic links or junctions in the path. It accepts no plaintext key argument. For a real user-operated console, append `-Terminal` to use `Read-Host -AsSecureString`. Windows PowerShell 5.1 and Windows `pwsh -STA` can run it. Remote, service, and headless sessions may have no interactive desktop; use their secret input mechanism instead.
+The helper writes DPAPI ciphertext to `%LOCALAPPDATA%\SerpApi\api-key.dpapi` and refuses blank input, existing files, and symbolic links or junctions in the path. It accepts no plaintext key argument. For a real user-operated console, append `-Terminal` to use `Read-Host -AsSecureString`. Windows PowerShell 5.1 and Windows `pwsh -STA` can run it. Remote, service, and headless sessions may have no interactive desktop; use their secret input mechanism instead.
 
 The helper stores the key without changing the parent agent's environment. Load it in the PowerShell process that will issue the request. Trim the serialized text so files created with a trailing newline remain readable:
 
@@ -124,7 +124,7 @@ Check ownership and permissions before reuse; require directory mode `700` and k
 
 ## Existing CLI login
 
-`serpapi login` stores `config.toml` under the OS config directory's `serpapi` subdirectory, as implemented in the [CLI config source](https://github.com/serpapi/serpapi-cli/blob/main/pkg/config/config.go):
+`serpapi login` stores `config.toml` under the OS config directory's `serpapi` subdirectory:
 
 | OS | Location |
 |---|---|
