@@ -138,34 +138,50 @@ class Invocation:
 
 
 def shell_token_groups(source: str, origin: str) -> list[list[tuple[str, bool]]]:
-    # Substitutions contribute a dynamic word to argv and a separate group to inspect.
-    word_part = r"""(?:[^\s"'\\;&|()<>$]|\$(?!\())+|\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'"""
+    # Unquoted substitutions add a dynamic word to argv and a separate group to inspect.
+    # Double-quoted substitutions become one dynamic word; requests inside them are not inspected.
+    gap = r"(?:\\\n)*"
+    word_part = rf"""\${gap}'(?:\\[\s\S]|[^'\\])*'|(?:[^\s"'`\\;&|()<>$]|\$(?!{gap}[(']))+|\\[\s\S]|'[^']*'"""
     pattern = re.compile(rf"""
         [^\S\n]+
-        | (?P<arithmetic>\$?\(\()
-        | (?P<substitution>[<>$]\()
-        | (?P<redirect>\d*(?:<<<|<<-?|>>|<>|>&|<&|>\||[<>])|&>>?)
+        | (?P<unsupported>`|(?:\${gap})?\({gap}\(|\d*[<>]{gap}\(|\d*<{gap}<(?!{gap}<))
+        | (?P<substitution>\${gap}\()
+        | (?P<redirect>\d*(?:<{gap}<{gap}<|>>|<>|>&|<&|>\||[<>])|&>>?)
         | (?P<separator>\n|[;&|]+|[()])
+        | (?P<quote>")
         | (?P<word>(?:{word_part})+)
     """, re.VERBOSE)
-    arithmetic_part = re.compile(r"""\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\$\(\(|\$\(|[()]|[^()"'\\$]+|\$""")
+    quoted_text = re.compile(rf'(?:\\[\s\S]|[^"\\$`]|\$(?!{gap}\())*')
+    word_continuation = re.compile(rf"(?P<word>(?:{word_part})+)")
+    quoted_unsupported = re.compile(rf"`|\${gap}\({gap}\(")
+    quoted_substitution = re.compile(rf"\${gap}\(")
     groups = []
 
-    def scan(position: int, substitution: str = "") -> tuple[list[tuple[str, bool]], int]:
+    def join_lines(text: str) -> str:
+        return re.sub(r"\\[\s\S]", lambda escape: "" if escape.group() == "\\\n" else escape.group(), text)
+
+    def reject(raw: str):
+        hint = "simplify the example"
+        if raw == "`":
+            construct = "backtick substitution"
+        elif raw.count("<") == 2:
+            construct = "here-document"
+        elif raw.lstrip("$\\\n").startswith("("):
+            construct, hint = "arithmetic", hint + ' or write nested subshells as "( ("'
+        else:
+            construct = "process substitution"
+        raise ValueError(f"{origin}: unsupported shell syntax ({construct}); {hint}")
+
+    def scan(position: int, nested: bool = False) -> tuple[list[tuple[str, bool]], int]:
         tokens, word, redirect, depth = [], [], None, 0
-        heredocs, quoted_word = [], False
 
         def finish_word():
-            nonlocal redirect, quoted_word
+            nonlocal redirect
             if word:
                 if redirect is None:
                     tokens.append(("".join(word), False))
-                else:
-                    if re.fullmatch(r"\d*<<-?", redirect):
-                        heredocs.append(("".join(word), redirect.endswith("-"), quoted_word))
-                    redirect = None
+                redirect = None
                 word.clear()
-            quoted_word = False
 
         while position < len(source):
             if source.startswith("\\\n", position):
@@ -175,52 +191,44 @@ def shell_token_groups(source: str, origin: str) -> list[list[tuple[str, bool]]]
                 end = source.find("\n", position)
                 position = len(source) if end < 0 else end
                 continue
-            match = pattern.match(source, position)
+            # Digits continue an open word, e.g. "x"2>file; they only name a descriptor at word start.
+            match = (word_continuation if word and source[position].isdigit() else pattern).match(source, position)
             if match is None:
                 raise ValueError(f"{origin}: invalid shell quoting or escape")
             position = match.end()
             kind, raw = match.lastgroup, match.group()
+            if kind == "unsupported":
+                reject(raw)
             if kind == "word":
                 for part in re.findall(word_part, raw):
                     if not part.startswith("'"):
-                        part = re.sub(r"\\[\s\S]", lambda escape: "" if escape.group() == "\\\n" else escape.group(), part)
+                        part = join_lines(part)
                     if part:
-                        quoted_word |= part.startswith(("'", '"', "\\"))
-                        word.append(shlex.split(part)[0])
+                        word.append(part if part.startswith("$'") else shlex.split(part)[0])
                 continue
-            if kind == "arithmetic":
-                arithmetic_depth = 2
-                arithmetic_groups_start = len(groups)
-                while arithmetic_depth > 1:
-                    part = arithmetic_part.match(source, position)
-                    if part is None:
+            if kind == "quote":
+                while True:
+                    text = quoted_text.match(source, position)
+                    position = text.end()
+                    word.append(shlex.split(f'"{join_lines(text.group())}"')[0])
+                    if source.startswith('"', position):
+                        position += 1
                         break
-                    position = part.end()
-                    if part.group() == "$(":
-                        group_index = len(groups)
-                        nested, position = scan(position, substitution="command substitution")
-                        groups.insert(group_index, nested)
-                    elif part.group() == "$((":
-                        arithmetic_depth += 2
-                    elif part.group() == "(":
-                        arithmetic_depth += 1
-                    elif part.group() == ")":
-                        arithmetic_depth -= 1
-                if arithmetic_depth == 1 and source.startswith(")", position):
-                    position += 1
-                    word.append("$ARITHMETIC")
-                    continue
-                if raw.startswith("$"):
-                    raise ValueError(f"{origin}: unclosed arithmetic expression")
-                # Without an adjacent closing pair, (( opens nested subshells.
-                del groups[arithmetic_groups_start:]
-                position, kind, raw = match.start() + 1, "separator", "("
+                    if unsupported := quoted_unsupported.match(source, position):
+                        reject(unsupported.group())
+                    opening = quoted_substitution.match(source, position)
+                    if opening is None:
+                        raise ValueError(f"{origin}: invalid shell quoting or escape")
+                    mark = len(groups)
+                    _, position = scan(opening.end(), nested=True)
+                    del groups[mark:]
+                    word.append("$COMMAND_SUBSTITUTION")
+                continue
             if kind == "substitution":
                 group_index = len(groups)
-                substitution_kind = "command" if raw == "$(" else "process"
-                nested, position = scan(position, substitution=f"{substitution_kind} substitution")
-                groups.insert(group_index, nested)
-                word.append(f"${substitution_kind.upper()}_SUBSTITUTION")
+                inner, position = scan(position, nested=True)
+                groups.insert(group_index, inner)
+                word.append("$COMMAND_SUBSTITUTION")
                 continue
             finish_word()
             if kind is None:
@@ -230,42 +238,7 @@ def shell_token_groups(source: str, origin: str) -> list[list[tuple[str, bool]]]
             if kind == "redirect":
                 redirect = raw
                 continue
-            if raw == "\n" and heredocs:
-                for delimiter, strip_tabs, quoted in heredocs:
-                    body_start = position
-                    while position < len(source):
-                        line_start = position
-                        end = source.find("\n", position)
-                        if end < 0:
-                            end = len(source)
-                        line = source[position:end]
-                        position = min(end + 1, len(source))
-                        while not quoted and (len(line) - len(line.rstrip("\\"))) % 2:
-                            end = source.find("\n", position)
-                            if end < 0:
-                                end = len(source)
-                            line = line[:-1] + source[position:end]
-                            position = min(end + 1, len(source))
-                        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
-                            break
-                    else:
-                        raise ValueError(f"{origin}: unclosed here-document {delimiter}")
-                    if not quoted:
-                        cursor = body_start
-                        while cursor < line_start:
-                            expansion = re.search(r"\\[\s\S]|\$\((?!\()", source[cursor:line_start])
-                            if expansion is None:
-                                break
-                            cursor += expansion.end()
-                            if expansion.group().startswith("\\"):
-                                continue
-                            group_index = len(groups)
-                            nested, cursor = scan(cursor, substitution="command substitution")
-                            if cursor > line_start:
-                                raise ValueError(f"{origin}: unclosed command substitution in here-document")
-                            groups.insert(group_index, nested)
-                heredocs.clear()
-            if substitution:
+            if nested:
                 if raw == "(":
                     depth += 1
                 elif raw == ")":
@@ -276,10 +249,8 @@ def shell_token_groups(source: str, origin: str) -> list[list[tuple[str, bool]]]
         finish_word()
         if redirect is not None:
             raise ValueError(f"{origin}: missing target for {redirect}")
-        if heredocs:
-            raise ValueError(f"{origin}: unclosed here-document {heredocs[0][0]}")
-        if substitution:
-            raise ValueError(f"{origin}: unclosed {substitution}")
+        if nested:
+            raise ValueError(f"{origin}: unclosed command substitution")
         return tokens, position
 
     tokens, _ = scan(0)

@@ -14,32 +14,13 @@ With Node.js installed, use the [Skills CLI](https://github.com/vercel-labs/skil
 npx skills add serpapi/skills --skill serpapi-setup --skill serpapi-web-search --skill serpapi-extract --global
 ```
 
-Select your agents in the installer. If a client is missing or the proposed directory differs from its current documentation, use the manual paths below. `--global` installs for your OS user across projects, without administrator access. It does not install for other users, remote containers, or cloud agents. Install separately on the host where each agent runs.
+Select your agents in the installer. If a client is missing or the proposed directory differs from its current documentation, copy the three folders under `skills/` into the user-level skills directory your client documents. All three follow the open [Agent Skills specification](https://agentskills.io/specification). `--global` installs for your OS user across projects, without administrator access. It does not install for other users, remote containers, or cloud agents. Install separately on the host where each agent runs.
 
 For a specific set of clients:
 
 ```bash
 npx skills add serpapi/skills --skill serpapi-setup --skill serpapi-web-search --skill serpapi-extract --global --agent codex claude-code cursor github-copilot
 ```
-
-### Standard and manual installation
-
-All three skills follow the open [Agent Skills specification](https://agentskills.io/specification).
-
-To install manually, copy all three skill folders into your client's directory:
-
-| Client | User-level skill directory | Official instructions |
-|---|---|---|
-| Codex app, CLI and IDE extension | `~/.agents/skills/` | [Codex skills](https://learn.chatgpt.com/docs/build-skills) |
-| Claude Code, including its VS Code and JetBrains integrations | `~/.claude/skills/` | [Claude Code skills](https://code.claude.com/docs/en/skills) |
-| Cursor | `~/.agents/skills/` or `~/.cursor/skills/` | [Cursor skills](https://cursor.com/docs/skills) |
-| GitHub Copilot in VS Code | `~/.agents/skills/` or `~/.copilot/skills/` | [VS Code skills](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
-| Junie CLI and JetBrains IDEs | `~/.agents/skills/` or `~/.junie/skills/` | [Junie skills](https://junie.jetbrains.com/docs/agent-skills.html) |
-| Google Antigravity | `~/.gemini/config/skills/` | [Antigravity skills](https://antigravity.google/docs/skills) |
-| Devin Desktop (formerly Windsurf), using Devin Local | `~/.agents/skills/` or `~/.config/devin/skills/` | [Devin skills](https://docs.devin.ai/cli/extensibility/skills/overview) |
-| Gemini CLI | `~/.agents/skills/` or `~/.gemini/skills/` | [Gemini skills](https://geminicli.com/docs/cli/skills/) |
-| OpenCode | `~/.agents/skills/` or `~/.config/opencode/skills/` | [OpenCode skills](https://opencode.ai/docs/skills/) |
-| Cline | `~/.cline/skills/` | [Cline skills](https://docs.cline.bot/customization/skills) |
 
 ## Ask your agent to install and set up
 

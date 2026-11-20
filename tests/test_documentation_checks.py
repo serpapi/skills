@@ -67,46 +67,9 @@ wait
     assert "q" not in calls[1].params
 
 
-@pytest.mark.parametrize("source", [
-    "while read -r line; do echo \"$line\"; done < <(serpapi search engine=google_light q=coffee)",
-    "diff <(printf a) <(printf b)\nserpapi search engine=google_light q=coffee",
-    "serpapi search engine=google_light q=coffee > >(tee log)",
-])
-def test_shell_process_substitutions_preserve_request_discovery(source):
-    calls = document_invocations(ROOT / "example.md", f"```bash\n{source}\n```", {"google_light"})
-    assert calls == [Invocation({"engine": "google_light", "q": "coffee"}, "example.md:1")]
-
-
-@pytest.mark.parametrize("source,params", [
-    ("serpapi search engine=google_light q=coffee > >(tee log) num=bad",
-     {"engine": "google_light", "q": "coffee", "num": "bad"}),
-    ("serpapi extract > >(tee log) https://example.com/",
-     {"engine": "extract", "url": "https://example.com/"}),
-    ("serpapi extract --api-key <(cat keyfile) https://example.com/",
-     {"engine": "extract", "url": "https://example.com/"}),
-    ('curl -K <(cat curl.cfg) "https://serpapi.com/search.json?engine=bad"',
-     {"engine": "bad"}),
-    ("serpapi search engine=google_light q=coffee > >(printf ') #') num=bad",
-     {"engine": "google_light", "q": "coffee", "num": "bad"}),
-])
-def test_process_substitutions_preserve_outer_arguments(source, params):
-    assert shell_invocations(source, "test") == [Invocation(params, "test")]
-
-
-def test_multiline_nested_process_substitutions_keep_requests_separate():
-    source = """serpapi search engine=google_light q=outer > >(
-  tee <(serpapi search engine=google_light q=inner)
-) num=bad
-"""
-    assert shell_invocations(source, "test") == [
-        Invocation({"engine": "google_light", "q": "outer", "num": "bad"}, "test"),
-        Invocation({"engine": "google_light", "q": "inner"}, "test"),
-    ]
-
-
 @pytest.mark.parametrize("flag", [
     "--api-key $(cat keyfile)",
-    "--api-key=$(cat <(printf key))",
+    "--api-key=$(cat $(printf keyfile))",
 ])
 def test_extract_command_substitutions_preserve_outer_url(flag):
     assert shell_invocations(f"serpapi extract {flag} https://example.com/", "test") == [
@@ -122,97 +85,74 @@ def test_extract_command_substitution_keeps_nested_requests_separate():
     ]
 
 
-def test_process_substitution_parameter_values_are_dynamic(docs):
-    calls = shell_invocations(
-        "serpapi search engine=google_light q=coffee num=<(printf 5) output=invalid", "test"
-    )
-    assert len(calls) == 1
-    errors = validate_invocation(calls[0], docs)
-    assert len(errors) == 1 and errors[0].startswith("invalid google_light output=invalid")
-
-
-def test_process_substitution_requires_a_closing_parenthesis():
-    with pytest.raises(ValueError, match=r"guide\.md:42: unclosed process substitution"):
-        shell_invocations("serpapi search engine=google_light q=coffee > >(tee log", "guide.md:42")
-
-
 @pytest.mark.parametrize("source", [
-    "cat > AGENTS.md <<'EOF'\n<available-skills>\nDon't execute this text\n"
-    "serpapi search engine=bad\nEOF\nserpapi search engine=google_light q=coffee",
-    "cat <<-EOF\n\t<key>\n\tEOF\nserpapi search engine=google_light q=coffee",
-    "cat <(cat <<'EOF'\n)\nserpapi search engine=bad\nEOF\n)\n"
-    "serpapi search engine=google_light q=coffee",
-    "cat <<'ONE' <<'TWO'\n<one>\nONE\n<two>\nTWO\n"
-    "serpapi search engine=google_light q=coffee",
+    "( (serpapi search engine=bad) || exit 1)",
+    "( (serpapi search engine=bad) # don't mistake this for a word\n || exit 1)",
+    "( (echo $(serpapi search engine=bad)) || exit 1)",
 ])
-def test_heredoc_payloads_are_not_shell_requests(source):
-    assert shell_invocations(source, "test") == [
-        Invocation({"engine": "google_light", "q": "coffee"}, "test")
-    ]
-
-
-@pytest.mark.parametrize("condition", ["total > (limit * 2)", "total < (limit + 1)"])
-def test_arithmetic_comparisons_are_not_redirections(condition):
-    source = f"if (( {condition} )); then serpapi search engine=google_light q=coffee; fi"
-    assert shell_invocations(source, "test") == [
-        Invocation({"engine": "google_light", "q": "coffee"}, "test")
-    ]
-
-
-@pytest.mark.parametrize("source", [
-    "echo $(( 1 + \\\n 2 ))\nserpapi search engine=google_light q=coffee output=invalid",
-    "if (( total < \\\n (limit + 1) )); then serpapi search engine=google_light q=coffee output=invalid; fi",
-    "serpapi search engine=google_light q=coffee num=$(( 1 + \\\n 2 )) output=invalid",
-])
-def test_arithmetic_continuations_preserve_request_validation(source, docs):
-    calls = shell_invocations(source, "test")
-    assert len(calls) == 1
-    errors = validate_invocation(calls[0], docs)
-    assert len(errors) == 1 and errors[0].startswith("invalid google_light output=invalid")
-
-
-@pytest.mark.parametrize("expression", [
-    "$(serpapi search engine=google_light q=coffee num=bad --jq '.organic_results | length') + 1",
-    "$(( $(serpapi search engine=google_light q=coffee num=bad --jq ')') + 1 )) + 2",
-])
-def test_arithmetic_preserves_executable_nested_requests(expression, docs):
-    calls = shell_invocations(f"count=$(( {expression} ))", "test")
-    assert len(calls) == 1
-    assert validate_invocation(calls[0], docs) == ["num must be an integer"]
-
-
-@pytest.mark.parametrize("source", [
-    "((serpapi search engine=bad) || exit 1)",
-    "((serpapi search engine=bad) # don't mistake this for arithmetic\n || exit 1)",
-    "((echo $(serpapi search engine=bad)) || exit 1)",
-])
-def test_nested_subshells_are_not_arithmetic(source):
+def test_nested_subshells_keep_requests(source):
     assert shell_invocations(source, "test") == [Invocation({"engine": "bad"}, "test")]
 
 
-@pytest.mark.parametrize("delimiter,body,expanded", [
-    ("EOF", "$(serpapi search engine=bad q=coffee)", True),
-    ("'EOF'", "$(serpapi search engine=bad q=coffee)", False),
-    ("EOF", r"\$(serpapi search engine=bad q=coffee)", False),
-    ("EOF", '"$(serpapi search engine=bad q=coffee)"', True),
+@pytest.mark.parametrize("source,kind", [
+    ("cat <<EOF\nserpapi search engine=bad\nEOF", "here-document"),
+    ("cat <<-EOF\n\tbody\n\tEOF", "here-document"),
+    ("cat 3<<-EOF\nbody\nEOF", "here-document"),
+    ("echo $(cat <<EOF\nbody\nEOF\n)", "here-document"),
+    ("diff <(printf a) <(printf b)", "process substitution"),
+    ("tee >(cat)", "process substitution"),
+    ("cat 2<(printf a)", "process substitution"),
+    ("serpapi search engine=google_light q=coffee > >(tee log)", "process substitution"),
+    ("cat <\\\n(printf a)", "process substitution"),
+    ("echo $(( 1 + 2 ))", "arithmetic"),
+    ("if (( x < 3 )); then serpapi search engine=google_light q=coffee; fi", "arithmetic"),
+    ("echo $(\\\n( curl , engine=bad ))", "arithmetic"),
+    ('echo "$(( 1 + 2 ))"', "arithmetic"),
+    ("echo `date`", "backtick substitution"),
+    ('echo "`date`"', "backtick substitution"),
 ])
-def test_only_expanding_heredocs_inspect_command_substitutions(delimiter, body, expanded):
-    calls = shell_invocations(f"cat <<{delimiter}\n{body}\nEOF", "test")
-    assert calls == ([Invocation({"engine": "bad", "q": "coffee"}, "test")] if expanded else [])
+def test_unsupported_shell_syntax_fails_with_origin_and_reason(source, kind):
+    with pytest.raises(ValueError, match=rf"^guide\.md:42: unsupported shell syntax \({kind}"):
+        shell_invocations(source, "guide.md:42")
 
 
-def test_quoted_heredoc_continuations_do_not_hide_the_delimiter():
-    source = "cat <<'EOF'\npayload \\\nEOF\nserpapi search engine=google_light q=coffee"
-    assert shell_invocations(source, "test") == [
-        Invocation({"engine": "google_light", "q": "coffee"}, "test")
-    ]
+@pytest.mark.parametrize("source", [
+    'cat <<< "$x"\nserpapi search engine=google_light q=coffee',
+    "cat <<\\\n< hi\nserpapi search engine=google_light q=coffee",
+    "echo '<<EOF' '$((1))' '<(x)' '`x`' \"<(x) ((x))\"\nserpapi search engine=google_light q=coffee",
+    "# diff <(x) <<EOF $((1))\nserpapi search engine=google_light q=coffee",
+    "x=\"$(printf '%s' $'can\\'t')\"\nserpapi search engine=google_light q=coffee\nx=\"$(printf %s \\')\"",
+    'x="$(echo serpapi search engine=bad)"\nserpapi search engine=google_light q=coffee',
+])
+def test_here_strings_and_quoted_or_commented_operators_are_allowed(source):
+    assert shell_invocations(source, "test") == [Invocation({"engine": "google_light", "q": "coffee"}, "test")]
 
 
-def test_unquoted_heredoc_continuations_join_before_delimiter_matching():
-    source = "cat <<EOF\npayload \\\nEOF\nserpapi search engine=bad\nEOF\nserpapi search engine=google_light q=coffee"
-    assert shell_invocations(source, "test") == [
-        Invocation({"engine": "google_light", "q": "coffee"}, "test")
-    ]
+@pytest.mark.parametrize("source,params", [
+    ("""serpapi search engine=google_light q="$(printf '%s' "2>(x)")" num=bad""",
+     {"engine": "google_light", "q": "$COMMAND_SUBSTITUTION", "num": "bad"}),
+    ("""serpapi search engine=google_light q="$(printf '%s' $(printf a) "2>(x)")\"""",
+     {"engine": "google_light", "q": "$COMMAND_SUBSTITUTION"}),
+    ('serpapi extract "$(printf "%s" "a b")" output=md',
+     {"engine": "extract", "url": "$COMMAND_SUBSTITUTION", "output": "md"}),
+])
+def test_quoted_command_substitutions_are_one_uninspected_word(source, params):
+    assert shell_invocations(source, "test") == [Invocation(params, "test")]
+
+
+@pytest.mark.parametrize("source,expected", [
+    ('serpapi search engine="google_light"2>/dev/null q=coffee', [{"engine": "google_light2", "q": "coffee"}]),
+    ('"curl"2>/dev/null engine=google_light', []),
+    ("serpapi search engine=$(printf x)2>/dev/null q=coffee", [{"engine": "$COMMAND_SUBSTITUTION2", "q": "coffee"}]),
+])
+def test_digits_after_quotes_or_substitutions_stay_in_the_word(source, expected):
+    assert shell_invocations(source, "test") == [Invocation(params, "test") for params in expected]
+
+
+@pytest.mark.parametrize("source", ['q="tail\\', 'q="open', "q='open", 'q="$(printf a"'])
+def test_unterminated_quotes_fail(source):
+    with pytest.raises(ValueError, match=r"^test: (invalid shell quoting or escape|unclosed command substitution)$"):
+        shell_invocations(f"serpapi search engine=google_light {source}", "test")
 
 
 @pytest.mark.parametrize("raw,query", [
