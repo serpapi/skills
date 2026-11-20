@@ -8,7 +8,7 @@ Do not substitute `q` for every engine's input: YouTube uses `search_query`, Ama
 
 | Engine | Time filter | Values |
 |---|---|---|
-| `google_light` | `as_qdr` | `d`, `w`, `m`, `y`; append a number, such as `w2` |
+| `google_light` | [`as_qdr`](https://serpapi.com/advanced-google-query-parameters#api-parameters-advanced-search-query-parameters-as-qdr) | `d`, `w`, `m`, `y`; append a number, such as `w2` |
 | `google` | `tbs` | `qdr:d`, `qdr:w`, `qdr:m`, `qdr:y` |
 
 Resolve place names with the [Locations API](https://serpapi.com/locations-api) when a locale is ambiguous. For Maps, put the city in the query or use `ll`; a map center does not guarantee every result lies within a specific boundary.
@@ -17,13 +17,13 @@ Resolve place names with the [Locations API](https://serpapi.com/locations-api) 
 
 | Route | Response handling |
 |---|---|
-| MCP | Set `params.output=md` for agent searches. Check the returned content and MCP error status. Use JSON only for explicitly requested structured output or programmatic parsing. |
+| MCP | Set `params.output=md` for agent searches. Check the returned content and MCP error status. Use JSON only for explicitly requested structured output, programmatic parsing, or when a follow-up requires an identifier or pagination metadata. |
 | CLI | Pass `output=md`; use `--fields` to select relevant sections. Reserve `output=json` with `--jq` for programmatic extraction. Check the process status before trusting output. |
 | cURL / REST | Pass `output=md` for agent searches. Keep the setup guide's safe credential transport and check HTTP status plus the body. |
 
 MCP's outer `mode` controls response compaction; it does not select Markdown. Set `output=md` inside `params`. For tasks requiring JSON metadata, `mode="compact"` removes `search_metadata`, `search_parameters`, `search_information`, `pagination`, and `serpapi_pagination`; use complete output for those tasks.
 
-For manual pagination, follow the Markdown response's next-page link. In programmatic JSON flows, inspect `serpapi_pagination.next` or the engine's next-page token. Validate that a next URL is an HTTPS SerpApi Search API URL, then carry its query parameters into the next request through the same route, preserving `output=md` for agent searches and any required filters. Keep authentication in the selected credential source. Never pass a URL as the MCP `params` object or assume every engine uses `start`.
+For manual pagination, use the returned next-page link when present. If another page is needed and Markdown has no usable link, request the current page as JSON with pagination fields retained (MCP: outer `mode="complete"`). Read `serpapi_pagination.next` or the engine's next-page token; stop if neither is present. Validate that a next URL is an HTTPS SerpApi Search API URL, then carry its query parameters into the next request through the same route, preserving `output=md` for agent searches and any required filters. Keep authentication in the selected credential source. Never pass a URL as the MCP `params` object or assume every engine uses `start`.
 
 CLI `--all-pages` requires `output=json`; Markdown can paginate manually. Bound automatic pagination with `--max-pages` within the user's search budget; merged result arrays can be large. Stop when pagination is absent, repeats, or reaches the chosen limit.
 

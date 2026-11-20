@@ -12,9 +12,13 @@ FAKE_KEY = "fake-key-for-credential-tests"
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX credential helper")
 
 
-def save(tmp_path, key=FAKE_KEY, *, config=None, args=(), trace=False):
-    env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(config or tmp_path / ".config"), "SERPAPI_KEY": key}
-    return subprocess.run(["bash", *(["-x"] if trace else []), str(SCRIPT), *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+def save(tmp_path, key=FAKE_KEY, *, config=None, args=("--from-env",), trace=False):
+    env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(config or tmp_path / ".config")}
+    env.pop("SERPAPI_KEY", None)
+    if key is not None:
+        env["SERPAPI_KEY"] = key
+    # A new session has no controlling terminal, so /dev/tty cannot be opened.
+    return subprocess.run(["bash", *(["-x"] if trace else []), str(SCRIPT), *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, start_new_session=True)
 
 
 def test_private_store_exact_bytes_and_no_secret_output(tmp_path):
@@ -36,12 +40,12 @@ def test_existing_key_is_never_overwritten(tmp_path):
     assert "replacement-key" not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("level", ["config", "directory", "file"])
+@pytest.mark.parametrize("level", ["config", "config-trailing-slash", "directory", "file"])
 def test_symlink_store_locations_are_rejected(tmp_path, level):
     target = tmp_path / "target"
     target.mkdir()
     config = tmp_path / ".config"
-    if level == "config":
+    if level.startswith("config"):
         config.symlink_to(target, target_is_directory=True)
     elif level == "directory":
         config.mkdir()
@@ -49,7 +53,7 @@ def test_symlink_store_locations_are_rejected(tmp_path, level):
     else:
         (config / "serpapi").mkdir(parents=True)
         (config / "serpapi/api_key").symlink_to(target / "missing-key")
-    result = save(tmp_path)
+    result = save(tmp_path, config=f"{config}//" if level == "config-trailing-slash" else None)
     assert result.returncode != 0
     assert not list(target.iterdir())
     assert FAKE_KEY not in result.stdout + result.stderr
@@ -79,10 +83,33 @@ def test_key_content_is_never_evaluated_as_shell_code(tmp_path):
     assert key not in result.stdout + result.stderr
 
 
-def test_key_argument_is_rejected_without_echo(tmp_path):
-    result = save(tmp_path, args=(FAKE_KEY,))
+@pytest.mark.parametrize("args", [(FAKE_KEY,), ("--from-env", FAKE_KEY)])
+def test_key_argument_is_rejected_without_echo(tmp_path, args):
+    result = save(tmp_path, args=args)
     assert result.returncode != 0
+    assert not (tmp_path / ".config/serpapi/api_key").exists()
     assert FAKE_KEY not in result.stdout + result.stderr
+
+
+def test_environment_key_is_ignored_without_from_env(tmp_path):
+    result = save(tmp_path, args=())
+    assert result.returncode != 0
+    assert not (tmp_path / ".config/serpapi/api_key").exists()
+    assert FAKE_KEY not in result.stdout + result.stderr
+
+
+def test_from_env_reports_the_source_without_the_value(tmp_path):
+    result = save(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "SERPAPI_KEY environment variable" in result.stderr
+    assert FAKE_KEY not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("key", ["", None])
+def test_from_env_requires_a_nonempty_key(tmp_path, key):
+    result = save(tmp_path, key=key)
+    assert result.returncode != 0
+    assert not (tmp_path / ".config/serpapi/api_key").exists()
 
 
 @pytest.mark.parametrize("git_marker", ["directory", "file", "symlink"])
@@ -156,7 +183,8 @@ def test_concurrent_writers_never_replace_a_key(tmp_path):
     assert all(key not in result.stdout + result.stderr for key in keys for result in results)
 
 
-def test_interactive_prompt_hides_input_and_saves_exact_key(tmp_path):
+@pytest.mark.parametrize("stale_key", [None, "stale-environment-key"])
+def test_interactive_prompt_hides_input_and_saves_exact_key(tmp_path, stale_key):
     import errno
     import fcntl
     import pty
@@ -170,6 +198,8 @@ def test_interactive_prompt_hides_input_and_saves_exact_key(tmp_path):
         fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
     env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / ".config")}
     env.pop("SERPAPI_KEY", None)
+    if stale_key:
+        env["SERPAPI_KEY"] = stale_key
     process = subprocess.Popen(["bash", str(SCRIPT)], stdin=slave, stdout=slave, stderr=slave, env=env, preexec_fn=controlling_terminal)
     os.close(slave)
     output = b""
@@ -195,6 +225,7 @@ def test_interactive_prompt_hides_input_and_saves_exact_key(tmp_path):
         assert entered, output.decode()
         assert process.wait(timeout=1) == 0, output.decode()
         assert FAKE_KEY.encode() not in output
+        assert not stale_key or stale_key.encode() not in output
         assert (tmp_path / ".config/serpapi/api_key").read_bytes() == FAKE_KEY.encode()
     finally:
         if process.poll() is None:

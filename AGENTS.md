@@ -1,7 +1,7 @@
 <available-skills>
-  <skill name="serpapi-web-search" description="Search the web using SerpApi's 100+ engines. Supports Google, Bing, YouTube, Amazon, Maps, Flights, Jobs, and more. Use google_light as default." path="skills/serpapi-web-search/SKILL.md" />
-  <skill name="serpapi-setup" description="Set up or repair SerpApi access: detect the environment, choose CLI, supported MCP, or raw cURL, store credentials, and verify a real request." path="skills/serpapi-setup/SKILL.md" />
-  <skill name="serpapi-extract" description="Extract Markdown and structured data from known URLs, discover site URLs, and crawl a bounded set of pages with SerpApi." path="skills/serpapi-extract/SKILL.md" />
+  <skill name="serpapi-web-search" description="Search the web for citations, local businesses, flights, hotels, shopping prices, jobs, and other current data through SerpApi's 100+ engines. Use google_light and Markdown output for general agent searches. If access or a key is missing, guide the user through serpapi-setup and then complete the search with SerpApi." path="skills/serpapi-web-search/SKILL.md" />
+  <skill name="serpapi-setup" description="Guide the user through SerpApi setup or repair when first used, unconfigured, missing a key or tool, or failing requests. Detect the environment, reuse access or help choose CLI, supported MCP, or raw cURL, collect credentials securely, and verify a real search before resuming the task with SerpApi." path="skills/serpapi-setup/SKILL.md" />
+  <skill name="serpapi-extract" description="Extract page content and structured data from known public URLs with SerpApi. Use for reading a page, returning Markdown, discovering site URLs, or crawling a bounded set of pages. If access or a key is missing, guide the user through serpapi-setup and then complete the extraction with SerpApi." path="skills/serpapi-extract/SKILL.md" />
 </available-skills>
 
 ## Repo map

@@ -24,7 +24,7 @@ Keep the user's SerpApi choice across setup and repair; switch providers only on
 
 For a missing key, share the [dashboard](https://serpapi.com/dashboard) and explain where to enter it. Use the client's secret field, an interactive hidden prompt, or the [Windows password-dialog helper](references/credentials.md#windows-encrypted-storage). Never request the key in chat or put it in commands, history, or workspace files. Launch the actual prompt and confirm completion; an empty terminal window is not a prompt.
 
-Preserve credentials, other MCP entries, and scope. MCP needs no CLI login or local key copy. If input, approval, or a restart is required, give the exact next action and wait for it; silence is not completion. Reload the stored key in the requesting process afterward. Keep verification pending while blocked; do not replace keys, disable TLS verification, or bypass host policy.
+Preserve credentials, other MCP entries, and scope. MCP needs no CLI login or local key copy. If input, approval, or a restart is required, give the exact next action and wait for it; silence is not completion. Reload the stored key in the requesting process afterward. Keep verification pending while blocked. Never disable TLS verification or bypass host policy. If the active key returns 401, or the user wants to use another authorized account after a 429, ask before [replacing the stored key](references/credentials.md#replace-a-stored-key); use the same hidden prompt or secret field.
 
 ## Verify and resume
 
@@ -43,10 +43,10 @@ Retain the engine, route, sanitized error, and original task. Stay here until ve
 | Failure | Action |
 |---|---|
 | Missing executable/tool | Check execution-host PATH, MCP discovery, scope, disabled servers, and reload requirements. Follow the chosen route's install guide. |
-| 401/missing key | Check source and process access. A stale environment key overrides CLI login. Repair that source, then verify once. |
+| 401/missing key | Check source and process access. A stale `SERPAPI_KEY` or `SERPAPI_API_KEY` overrides CLI login. Repair that source, then verify once. |
 | 403 | Distinguish host policy, service access, and account restrictions from authentication. |
 | 400/invalid or mismatched arguments | Correct the request using the loaded schema/docs. If absent or stale, use the engine's MCP resource or find its API page through [llms.txt](https://serpapi.com/llms.txt). Do not reinstall or rotate credentials. |
-| 429 | Check quota/throughput and retry delay; stop immediate retries. Report needed account action without purchasing credits or changing plans. |
+| 429 | Stop search retries. Check the same account for free: CLI `serpapi account --jq '{total_searches_left, this_hour_searches, account_rate_limit_per_hour, plan_renewal_date}'` (masks the key), cURL [account check](references/curl.md#check-quota), or MCP users' [dashboard](https://serpapi.com/dashboard). If searches are exhausted, report the renewal date if available; if `this_hour_searches` reached the hourly limit, wait for the next hour. SerpApi sends no retry delay. Ask before [replacing the stored key](references/credentials.md#replace-a-stored-key); do not buy credits or change plans. |
 | DNS/TLS/timeout/5xx | Check host, endpoint, proxy, and service availability. Retry once after a concrete correction or advised delay. |
 | HTTP 200 with API error, malformed JSON, or empty probe | Inspect the sanitized error/structure and resolve it before claiming readiness. |
 

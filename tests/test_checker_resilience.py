@@ -42,7 +42,7 @@ def index(*entries):
     return "## API Documentation\n" + "".join(f"- [{title}]({url}): description\n" for title, url in entries)
 
 
-def run_checker(monkeypatch, tmp_path, load, example="", claims=(), catalog_text=CATALOG):
+def run_checker(monkeypatch, tmp_path, load, example="", claims=(), catalog_text=CATALOG, offline=False):
     catalog = tmp_path / "catalog.md"
     catalog.write_text(catalog_text)
     document = tmp_path / "example.md"
@@ -52,12 +52,12 @@ def run_checker(monkeypatch, tmp_path, load, example="", claims=(), catalog_text
     monkeypatch.setattr(engines, "DOCUMENTS", [catalog, document])
     monkeypatch.setattr(engines, "load_playground", load if callable(load) else lambda: load)
     monkeypatch.setattr(engines, "response_claims", lambda: list(claims))
-    return engines.main()
+    return engines.main(offline=True) if offline else engines.main()
 
 
 def run_refresh(monkeypatch, tmp_path, docs, pages, catalog_text=CATALOG, argv=()):
     catalog = tmp_path / "catalog.md"
-    catalog.write_text(catalog_text)
+    catalog.write_bytes(catalog_text.encode("utf-8"))
     requests = []
 
     def fetch(url):
@@ -71,7 +71,7 @@ def run_refresh(monkeypatch, tmp_path, docs, pages, catalog_text=CATALOG, argv=(
     monkeypatch.setattr(refresh, "load_playground", docs if callable(docs) else lambda: docs)
     monkeypatch.setattr("sys.argv", ["refresh_engine_catalog.py", *argv])
     refresh.main()
-    return catalog.read_text(), requests
+    return catalog.read_text(encoding="utf-8"), requests
 
 
 def test_playground_parsing_collects_parameters_and_required_inputs():
@@ -151,6 +151,33 @@ def test_hand_written_errors_still_fail_alongside_drift(monkeypatch, tmp_path, c
     output = capsys.readouterr()
     assert message in output.err
     assert "reported without failing" in output.out
+
+
+def run_offline(monkeypatch, tmp_path, example, catalog_text=CATALOG):
+    def network(*args):
+        raise AssertionError("offline mode used the network")
+
+    monkeypatch.setattr(engines, "fetch", network)
+    return run_checker(monkeypatch, tmp_path, network, example, claims=[("google_light", "organic_results")], catalog_text=catalog_text, offline=True)
+
+
+def test_offline_mode_checks_examples_against_the_bundled_catalog(monkeypatch, tmp_path, capsys):
+    example = '```json\n{"engine":"google_news_light","q":"coffee","not_in_snapshot":"x"}\n```'
+    assert run_offline(monkeypatch, tmp_path, example) == 0
+    output = capsys.readouterr()
+    assert not output.err
+    assert "Skipped Playground drift, supported-parameter lookup, and upstream response-path verification" in output.out
+
+
+@pytest.mark.parametrize("example,catalog_text,message", [
+    ('```json\n{"engine":"google_light"}\n```', CATALOG, "google_light requires q"),
+    ('```json\n{"engine":"bing","q":"coffee"}\n```', CATALOG, "unknown engine bing"),
+    ('```json\n{"engine":"google_light","q":"coffee","output":"xml"}\n```', CATALOG, "invalid google_light output=xml"),
+    ("", CATALOG.replace("2 engines)", "3 engines)"), "declares 3, parsed 2"),
+], ids=["required", "unknown-engine", "enum", "malformed-catalog"])
+def test_offline_mode_still_fails_hand_written_errors(monkeypatch, tmp_path, capsys, example, catalog_text, message):
+    assert run_offline(monkeypatch, tmp_path, example, catalog_text) == 1
+    assert message in capsys.readouterr().err
 
 
 def test_malformed_catalog_fails_the_check_even_when_engines_are_current(monkeypatch, tmp_path, capsys):
@@ -252,6 +279,13 @@ def test_refresh_keeps_a_hand_added_row_and_fixes_its_counts(monkeypatch, tmp_pa
     assert f"| [`google_event_details`]({link}) | Event details | event_token |" in text
     assert "## Google (3 engines)" in text and "Snapshot of 3 SerpApi engines" in text
     assert requests == [refresh.LLMS_URL]
+
+
+def test_refresh_preserves_utf8_descriptions_and_writes_lf(monkeypatch, tmp_path):
+    catalog = CATALOG.replace("| News | q |", "| Café — search | q |").replace("\n", "\r\n")
+    text, _ = run_refresh(monkeypatch, tmp_path, current_docs(), {refresh.LLMS_URL: index(LIGHT, NEWS)}, catalog)
+    assert f"| [`google_news_light`]({NEWS[1]}) | Café — search | q |" in text
+    assert (tmp_path / "catalog.md").read_bytes() == text.encode("utf-8")
 
 
 def test_refresh_is_idempotent_and_check_only_reports(monkeypatch, tmp_path):

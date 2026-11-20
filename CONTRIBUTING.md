@@ -9,6 +9,7 @@ Use Python 3.12 or newer and [uv](https://docs.astral.sh/uv/getting-started/inst
 ```bash
 uv sync --locked
 uv run --locked pytest
+uv run --locked scripts/verify_engine_catalog.py --offline
 uv run --locked scripts/verify_doc_examples.py --offline
 ```
 
@@ -46,7 +47,8 @@ Use `uv add` for a script dependency or `uv add --dev` for a test dependency. If
 | `pytest` | Credential handling, documented requests and recipes, skill-folder portability, and checker regression tests. | Fake keys and mocked requests; no SerpApi key or live API calls. |
 | `scripts/verify_doc_examples.py --offline` | Skill frontmatter and line limits, local Markdown links, fenced-code syntax, and unclosed fences. Covers README, AGENTS, this guide, and all skill Markdown. | Local only after dependencies are installed. |
 | `scripts/verify_doc_examples.py --require-powershell` | The same checks, plus public-link reachability and required PowerShell syntax coverage. | Public websites; no SerpApi key. HTTP 403/429 results are warnings because reachability is unresolved. |
-| `scripts/verify_engine_catalog.py` | Catalog format, hand-written request examples, selected conditional rules, and documented response paths. Reports a stale generated catalog as drift without failing. | The SerpApi Playground and official documentation pages; no key or search credits. |
+| `scripts/verify_engine_catalog.py --offline` | Catalog format, plus hand-written request examples checked for known engines, required inputs, and selected value and conditional rules against the bundled catalog. Skips supported-parameter lookup, drift, and response paths. | Local only after dependencies are installed. |
+| `scripts/verify_engine_catalog.py` | The offline checks, plus supported parameters and documented response paths. Reports a stale generated catalog as drift without failing. | The SerpApi Playground and official documentation pages; no key or search credits. |
 | `scripts/verify_live_responses.py` | Selected response fields, alternate result sections, echoed parameter values, and JSON Restrictor behavior using real searches. | Requires `SERPAPI_KEY`; requests can use credits. |
 
 For the upstream documentation checks, run:
@@ -56,7 +58,7 @@ uv run --locked scripts/verify_engine_catalog.py
 uv run --locked scripts/verify_doc_examples.py --require-powershell
 ```
 
-The catalog checker reads engines, parameters, and required inputs from the SerpApi Playground (`https://serpapi.com/playground`) in one request, and response examples from the documentation page each catalog row links to. The bundled catalog is a snapshot. Engines the snapshot lacks, rows for engines the Playground no longer lists, and changed required inputs are reported as drift without failing, because the weekly refresh corrects them. Malformed rows, an unreadable Playground, and hand-written examples that name an unknown engine, use an unsupported parameter, or omit a required input still fail. Response-path claims must occur in parsed JSON examples; matching a word in prose does not establish a response contract.
+In online mode, the catalog checker reads engines, parameters, and required inputs from the SerpApi Playground (`https://serpapi.com/playground`) in one request, and response examples from the documentation page each catalog row links to. The bundled catalog is a snapshot. Engines the snapshot lacks, rows for engines the Playground no longer lists, and changed required inputs are reported as drift without failing, because the weekly refresh corrects them. Malformed rows, an unreadable Playground, and hand-written examples that name an unknown engine, use an unsupported parameter, or omit a required input still fail. Response-path claims must occur in parsed JSON examples; matching a word in prose does not establish a response contract. Offline mode uses the bundled snapshot. If a documented engine is new upstream, add or refresh its catalog row in the same change.
 
 The tests in [tests/](tests/) cover different boundaries:
 
@@ -102,9 +104,9 @@ Only the live checker needs a real key. Get one from the [SerpApi dashboard](htt
 uv run --locked scripts/verify_live_responses.py
 ```
 
-The current suite has 33 response contracts (31 search, one Extract scrape, and one Markdown search), with six requests in parallel. It permits one retry for transport failures, selected HTTP errors, and transient no-results errors, so a run may issue more requests than contracts. Travel dates are generated at runtime. HTTP 200 responses containing an API `error` fail. A missing key exits with status 2; a failed contract exits with status 1.
+The current suite has 33 response contracts (31 search, one Extract scrape, and one Markdown search), with six requests in parallel. It permits one retry for transport failures, HTTP 5xx errors, and transient no-results errors, so a run may issue more requests than contracts. HTTP 429 is not retried: it means the hourly limit or the account's searches are exhausted, and SerpApi sends no retry delay. A result-list contract passes when any one item has all the documented fields. Travel dates are generated at runtime. HTTP 200 responses containing an API `error` fail. Empty result lists and persistent no-results errors are reported separately as inconclusive and still fail, because the contract was not verified. A missing key exits with status 2; a failed or inconclusive contract exits with status 1.
 
-Walmart reviews is currently excluded from live checks after repeated upstream HTTP 503 responses. Its catalog and response documentation remain covered by static checks.
+Walmart reviews is currently excluded from live checks after repeated upstream HTTP 503 responses. The offline checker validates its catalog row; the online catalog checker verifies its documented response paths.
 
 Keep keys out of committed files, chat, shell history, screenshots, and test fixtures. Use `your_key_here` when a placeholder is needed. Tests use synthetic keys and temporary directories. The live checker redacts the configured key from reported errors; inspect any additional diagnostics before sharing them.
 
@@ -116,9 +118,9 @@ The [Verify SerpApi documentation workflow](.github/workflows/verify-engines.yml
 
 1. Enable GitHub Actions for the repository and allow the actions referenced by the workflow under your organization's policy.
 2. For live checks, open **Settings > Secrets and variables > Actions > Secrets > New repository secret**. Name it `SERPAPI_KEY` and enter the key in GitHub's secret field. The workflow expects a repository-accessible secret; an environment secret alone is insufficient because its jobs do not select a GitHub environment. See [GitHub's secret instructions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets).
-3. Open **Actions > Verify SerpApi documentation > Run workflow** and choose the branch. **Run live response checks that may use SerpApi credits** defaults to enabled; disable it for a manual run without a key. **Refresh the engine catalog and commit it to the default branch** separately opts into catalog maintenance and defaults off. The workflow must exist on the default branch for manual dispatch, and running it requires write access. See [manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+3. Open **Actions > Verify SerpApi documentation > Run workflow** and choose the branch. **Run live response checks that may use SerpApi credits** defaults to enabled. Disable it to skip the live job entirely. If left enabled on a fork without a key, the job warns and makes no live requests. **Refresh the engine catalog and commit it to the default branch** separately opts into catalog maintenance and defaults off. The workflow must exist on the default branch for manual dispatch, and running it requires write access. See [manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
-Only the live job receives `${{ secrets.SERPAPI_KEY }}`. Static and platform checks need no repository secrets, and no separate GitHub API token is required. A local CLI login does not configure a CI runner. Missing or invalid keys fail the live job; they do not turn it into a successful skip.
+Only the live job receives `${{ secrets.SERPAPI_KEY }}`. Static, online-contract, and platform checks need no repository secrets, and no separate GitHub API token is required. A local CLI login does not configure a CI runner. On upstream `serpapi/skills`, a missing key fails the live job. A fork without the secret skips live checks with a warning. An invalid key always fails.
 
 Catalog maintenance needs the workflow on the default branch and a default branch that accepts pushes from `GITHUB_TOKEN`. Only that job requests `contents: write`; it needs no SerpApi key or additional token, and only its final step receives the token. If branch protection or an organization policy blocks the push, the job fails; allow the push or change the job to open a pull request. GitHub does not start workflows for commits pushed with `GITHUB_TOKEN`, so the job runs regression tests, catalog contracts, and offline document checks before it pushes; platform, live-response, and external-link jobs remain separate.
 
@@ -126,14 +128,14 @@ Catalog maintenance needs the workflow on the default branch and a default branc
 
 | Trigger | Checks |
 |---|---|
-| Pull request touching watched files | Static checks and platform credential tests; live checks are disabled, including for fork PRs. |
-| Push touching watched files | Static, platform, and live checks. There is no branch filter. |
+| Pull request touching watched files | Offline static checks and platform credential tests. Online catalog, link, and live checks do not run, including for fork PRs. |
+| Push to `master` touching watched files | Static, online-contract, platform, and live checks. Pushes to other branches do not start the workflow. |
 | Weekly schedule | All checks plus upstream-only catalog maintenance, Mondays at 09:00 UTC. |
-| Manual run | Static and platform checks; live checks follow the input above. Catalog maintenance runs only when its separate opt-in input is enabled. |
+| Manual run | Offline and platform checks and online catalog/link checks run regardless of `run_live`. Live checks follow `run_live`; catalog maintenance follows `refresh_catalog`. |
 
 Watched paths include README, AGENTS, CONTRIBUTING, all skill folders, `scripts/`, `tests/`, `pyproject.toml`, `uv.lock`, and the workflow itself.
 
-The `static` matrix runs regression tests, catalog/API contracts, and Markdown syntax/link checks independently on Ubuntu. It requires jq for regression tests and PowerShell for the document check. The `platform-credentials` matrix runs credential and request tests on macOS and Windows; Windows explicitly requires PowerShell. The `live` job runs on Ubuntu with the repository key. All jobs use Python 3.12 and `uv sync --locked`.
+The `static` matrix runs regression tests, snapshot-based request checks, and offline Markdown syntax and local-link checks on Ubuntu. The separate `online-contracts` matrix checks the Playground, documented response paths, and external-link reachability. It requires jq for regression tests and PowerShell for the document check. The `platform-credentials` matrix runs credential and request tests on macOS and Windows; Windows explicitly requires PowerShell. The `live` job runs on Ubuntu with the repository key. All jobs use Python 3.12 and `uv sync --locked`.
 
 Matrix fail-fast is disabled so one failure does not hide other results. Push and pull-request runs share a cancellation group per event and ref, so a newer run of the same event/ref cancels the older one. Scheduled and manual runs have per-run groups and are not canceled by other workflow runs. Catalog-maintenance jobs also share a repository-wide concurrency group without cancellation, so refreshes do not overlap. Verification jobs retain read-only repository permissions; only catalog maintenance can push to the default branch.
 

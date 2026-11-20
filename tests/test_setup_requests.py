@@ -191,6 +191,7 @@ def test_windows_dpapi_round_trip_and_existing_key_refusal(tmp_path, shell):
     second = subprocess.run([shell, '-NoProfile', '-File', str(script)], env=env, capture_output=True, text=True, timeout=20)
     assert second.returncode != 0
     assert (tmp_path / 'SerpApi/api-key.dpapi').read_bytes() == encrypted
+    assert not list((tmp_path / 'SerpApi').glob('.api-key.*'))
     assert FAKE_KEY not in first.stdout + first.stderr + second.stdout + second.stderr
 
 
@@ -209,6 +210,36 @@ def test_windows_loader_clears_stale_key_on_failure(tmp_path, contents):
     assert FAKE_KEY not in result.stdout + result.stderr
 
 
+@pytest.mark.skipif(not shutil.which('pwsh'), reason='PowerShell runtime unavailable')
+@pytest.mark.parametrize('key', [' leading', 'trailing ', 'embedded space', 'tab\tkey'])
+def test_windows_loader_rejects_whitespace_in_stored_key(tmp_path, key):
+    script = tmp_path / 'load.ps1'
+    script.write_text("""
+$store = Join-Path $env:LOCALAPPDATA 'SerpApi'
+New-Item -ItemType Directory -Path $store | Out-Null
+ConvertFrom-SecureString (ConvertTo-SecureString $env:AUDIT_KEY -AsPlainText -Force) | Set-Content -LiteralPath (Join-Path $store 'api-key.dpapi') -NoNewline
+$env:SERPAPI_KEY = 'stale-test-key'
+try {
+""" + windows_load_snippet() + "\n} catch {\nif ($env:SERPAPI_KEY) { throw 'Stale key retained' }; Write-Output 'CLEARED'; exit 0\n}\nthrow 'Unexpected success'\n")
+    env = {**os.environ, 'LOCALAPPDATA': str(tmp_path), 'AUDIT_KEY': key}
+    result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)], env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0 and 'CLEARED' in result.stdout, result.stdout + result.stderr
+    assert key not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(not shutil.which('pwsh'), reason='PowerShell runtime unavailable; required in Windows CI')
+@pytest.mark.parametrize('key', [' leading', 'trailing ', 'embedded space', 'tab\tkey', 'line\nbreak'])
+def test_powershell_probe_rejects_whitespace_before_curl(tmp_path, key):
+    source = next(block.source for block in code_blocks(GUIDE.read_text()) if block.language == 'powershell')
+    capture = tmp_path / 'called'
+    script = tmp_path / 'probe.ps1'
+    script.write_text("function curl.exe { [System.IO.File]::WriteAllText($env:AUDIT_CAPTURE, 'called') }\n" + source)
+    env = {**os.environ, 'SERPAPI_KEY': key, 'AUDIT_CAPTURE': str(capture)}
+    result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)], env=env, text=True, capture_output=True, timeout=20)
+    assert result.returncode != 0 and 'Load a valid SERPAPI_KEY first.' in result.stderr
+    assert not capture.exists()
+
+
 @pytest.mark.skipif(sys.platform == 'win32' or not shutil.which('pwsh'), reason='Non-Windows PowerShell check')
 def test_windows_helper_refuses_unencrypted_non_windows_storage(tmp_path):
     env = {**os.environ, 'LOCALAPPDATA': str(tmp_path), 'SERPAPI_KEY': FAKE_KEY}
@@ -219,7 +250,7 @@ def test_windows_helper_refuses_unencrypted_non_windows_storage(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows helper storage; exercised in Windows CI')
-@pytest.mark.parametrize('mode', ['empty', 'blank', 'multiline', 'cancel', 'concurrent', 'junction'])
+@pytest.mark.parametrize('mode', ['empty', 'blank', 'leading', 'trailing', 'space', 'tab', 'multiline', 'cancel', 'concurrent', 'junction', 'temp-failure'])
 def test_windows_helper_failed_input_does_not_write_or_overwrite(tmp_path, mode):
     script = tmp_path / 'input.ps1'
     script.write_text(r"""
@@ -230,10 +261,22 @@ if ($env:AUDIT_MODE -eq 'junction') {
     New-Item -ItemType Directory -Path $target | Out-Null
     New-Item -ItemType Junction -Path $store -Target $target | Out-Null
 }
+if ($env:AUDIT_MODE -eq 'temp-failure') {
+    $global:AuditTempChecks = 0
+    # Fail the first link check on the temporary file, after it is written and before publication.
+    function Get-Item {
+        if (($args | Where-Object { "$_" -like '*.api-key.*.tmp' }) -and $global:AuditTempChecks++ -eq 0) { throw 'Injected failure after temporary write' }
+        Microsoft.PowerShell.Management\Get-Item @args
+    }
+}
 function Read-Host {
     switch ($env:AUDIT_MODE) {
         'empty' { return New-Object System.Security.SecureString }
         'blank' { return ConvertTo-SecureString '   ' -AsPlainText -Force }
+        'leading' { return ConvertTo-SecureString (' ' + $env:AUDIT_KEY) -AsPlainText -Force }
+        'trailing' { return ConvertTo-SecureString ($env:AUDIT_KEY + ' ') -AsPlainText -Force }
+        'space' { return ConvertTo-SecureString ($env:AUDIT_KEY + ' second-part') -AsPlainText -Force }
+        'tab' { return ConvertTo-SecureString ($env:AUDIT_KEY + "`tsecond-part") -AsPlainText -Force }
         'multiline' { return ConvertTo-SecureString ($env:AUDIT_KEY + "`nsecond-line") -AsPlainText -Force }
         'cancel' { throw 'Input cancelled' }
         'concurrent' {
@@ -255,4 +298,9 @@ function Read-Host {
         assert not key_file.exists()
     if mode == 'junction':
         assert 'symbolic links or junctions' in result.stderr
+    if mode == 'temp-failure':
+        assert 'Injected failure after temporary write' in result.stderr
+    if mode in ('leading', 'trailing', 'space', 'tab'):
+        assert 'without spaces or line breaks' in result.stderr
+    assert not list((tmp_path / 'SerpApi').glob('.api-key.*'))
     assert FAKE_KEY not in result.stdout + result.stderr

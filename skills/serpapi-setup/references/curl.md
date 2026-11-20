@@ -58,7 +58,7 @@ Load `SERPAPI_KEY` using the Windows credential guide. Use `curl.exe` to avoid P
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-if ([string]::IsNullOrWhiteSpace($env:SERPAPI_KEY) -or $env:SERPAPI_KEY -match '[\r\n]') { throw 'Load a valid SERPAPI_KEY first.' }
+if ([string]::IsNullOrWhiteSpace($env:SERPAPI_KEY) -or $env:SERPAPI_KEY -match '\s') { throw 'Load a valid SERPAPI_KEY first.' }
 $serpapiResponse = [System.IO.Path]::GetTempFileName()
 try {
   $serpapiCurlKey = $env:SERPAPI_KEY.Replace('\', '\\').Replace('"', '\"')
@@ -74,6 +74,10 @@ try {
   Remove-Item -LiteralPath $serpapiResponse -ErrorAction SilentlyContinue
 }
 ```
+
+## Check quota
+
+For a free quota check, use the same credential transport with `https://serpapi.com/account.json`. Send only `api_key`; keep cURL's `--output` directed to a user-private temporary file. The response contains the full key: never open it with an agent file-reading tool. In the same command, check HTTP success and use a local JSON parser to return only `total_searches_left`, `this_hour_searches`, `account_rate_limit_per_hour`, and `plan_renewal_date` instead of running the search-result checks. On error, report failure without the body. Clean up with a shell `trap` or PowerShell `finally`. If no local parser is available, use the dashboard instead.
 
 ## Validate and clean up
 

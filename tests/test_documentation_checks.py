@@ -1,12 +1,14 @@
 import json
+import re
 import shlex
 import shutil
 import subprocess
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import pytest
 
-from doc_contracts import ROOT, SKILL_ROOT, code_blocks, inline_code, json_samples, links, load_yaml, matching_paths, response_paths, section, unclosed_fences, validate_skill
+from doc_contracts import ROOT, SKILL_ROOT, SKILL_ROOTS, code_blocks, inline_code, json_samples, links, load_yaml, matching_paths, response_paths, section, unclosed_fences, validate_skill
 from verify_doc_examples import run_syntax_check
 from verify_engine_catalog import EngineDoc, Invocation, document_engine_references, document_invocations, parse_catalog, python_invocations, shell_invocations, validate_invocation
 import verify_doc_examples as doc_examples
@@ -598,6 +600,17 @@ def test_skill_metadata_and_duplicate_yaml():
         load_yaml("name: one\nname: two")
 
 
+
+def test_agents_skill_index_matches_skill_frontmatter():
+    block = re.search(r"<available-skills>.*?</available-skills>", (ROOT / "AGENTS.md").read_text(), re.DOTALL)
+    assert block, "AGENTS.md has no <available-skills> block"
+    listed = sorted((skill.get("name"), skill.get("path"), skill.get("description")) for skill in ElementTree.fromstring(block.group(0)))
+    expected = []
+    for root in SKILL_ROOTS:
+        meta = load_yaml(re.match(r"\A---\n(.*?)\n---", (root / "SKILL.md").read_text(), re.DOTALL).group(1))
+        expected.append((meta["name"], (root / "SKILL.md").relative_to(ROOT).as_posix(), meta["description"]))
+    assert listed == sorted(expected)
+
 def test_markdown_nested_links_fences_and_inline_backticks():
     assert links("[![badge](https://example.com/badge)](LICENSE)") == ["LICENSE", "https://example.com/badge"]
     text = "Use inline ` ``` ` safely.\n\n~~~python\nprint('ok')\n~~~\n"
@@ -784,6 +797,133 @@ def test_live_flights_accept_other_flights_but_require_a_complete_group():
     assert live.validate(check, {"other_flights": [item]}) is None
     assert live.validate(check, {"best_flights": [{"price": 120}], "other_flights": [{"total_duration": 200}]})
     assert live.validate(check, {"error": "Upstream error"}) == "Upstream error"
+
+
+def test_live_flights_accept_a_later_complete_itinerary_only():
+    check = next(check for check in live.build_checks() if check.name == "Google Flights")
+    complete = {"price": 120, "total_duration": 200, "flights": [{"airline": "Test Air"}]}
+    assert live.validate(check, {"best_flights": [{"price": 90}, complete]}) is None
+    assert live.validate(check, {"best_flights": [{"price": 120, "flights": [{"airline": "Test Air"}]}, {"total_duration": 200}]})
+    assert live.validate(check, {"best_flights": [{"price": 120, "total_duration": 200, "flights": [{}, {"airline": "Test Air"}]}]})
+    assert isinstance(live.validate(check, {"best_flights": [], "other_flights": []}), live.NoResults)
+    assert isinstance(live.validate(check, {}), str)
+
+
+LIST_CONTRACTS = {
+    "Google Light fields": ("organic_results", {"title": "T", "link": "https://example.com", "snippet": "S"}),
+    "Google News Light": ("news_results", {"title": "T", "link": "https://example.com", "date": "D"}),
+    "Google Scholar citation": ("organic_results", {"inline_links": {"cited_by": {"total": 5}}}),
+    "Google Maps reviews": ("reviews", {"rating": 5, "snippet": "S", "date": "D"}),
+    "Apple App Store": ("organic_results", {"title": "T", "rating": [{"rating": 4.5, "count": 10}], "developer": {"name": "N"}}),
+    "Search Index": ("organic_results", {"title": "T", "link": "https://example.com", "snippet": "S", "position": 1}),
+    "Amazon": ("organic_results", {"title": "T"}),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LIST_CONTRACTS))
+def test_live_list_contracts_accept_any_complete_item(name):
+    check = next(check for check in live.build_checks() if check.name == name)
+    collection, complete = LIST_CONTRACTS[name]
+    assert live.validate(check, {collection: [{"position": 0}, complete]}) is None
+    assert isinstance(live.validate(check, {collection: []}), live.NoResults)
+    for broken in ({}, {collection: None}, {collection: {}}, {collection: [{}]}, {collection: [None]}):
+        assert isinstance(live.validate(check, broken), str), broken
+    if len(complete) > 1:
+        first_key = next(iter(complete))
+        split = [{first_key: complete[first_key]}, {key: value for key, value in complete.items() if key != first_key}]
+        assert isinstance(live.validate(check, {collection: split}), str)
+
+
+def test_live_setup_probe_still_requires_the_first_result():
+    check = next(check for check in live.build_checks() if check.name == "Setup probe")
+    assert live.validate(check, {"organic_results": [{"link": "https://example.com"}, {"title": "T", "link": "https://example.com"}]})
+
+
+def test_live_time_filter_checks_echo_before_classifying_empty_results():
+    check = next(check for check in live.build_checks() if check.name == "Google Light time filter")
+    assert live.validate(check, {"search_parameters": {"as_qdr": "w"}, "organic_results": [{}, {"title": "T"}]}) is None
+    assert isinstance(live.validate(check, {"search_parameters": {"as_qdr": "w"}, "organic_results": []}), live.NoResults)
+    assert "as_qdr" in live.validate(check, {"search_parameters": {"as_qdr": "d"}, "organic_results": []})
+    assert isinstance(live.validate(check, {"search_parameters": {"as_qdr": "w"}, "organic_results": [{}]}), str)
+
+
+class FakeHTTPError(live.urllib.error.HTTPError):
+    def __init__(self, code, body):
+        import io
+        super().__init__("https://serpapi.com/search.json", code, "error", {}, io.BytesIO(body))
+
+
+class FakeResponse:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return b'{"organic_results": []}'
+
+
+@pytest.mark.parametrize("body", [b'{"error": "Your account has run out of searches."}', b'{"error": ""}', b"not json"])
+def test_live_fetch_does_not_retry_429(monkeypatch, body):
+    opens, sleeps = [], []
+
+    def open_url(request, timeout):
+        opens.append(request)
+        raise FakeHTTPError(429, body)
+
+    monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(live.time, "sleep", sleeps.append)
+    with pytest.raises(RuntimeError, match="HTTP 429") as raised:
+        live.fetch({"engine": "google_light", "q": "coffee"}, "test-key")
+    if b"run out" in body:
+        assert "run out of searches" in str(raised.value)
+    assert len(opens) == 1
+    assert sleeps == []
+
+
+def test_live_fetch_retries_503_once(monkeypatch):
+    opens, sleeps = [], []
+
+    def open_url(request, timeout):
+        opens.append(request)
+        if len(opens) == 1:
+            raise FakeHTTPError(503, b"{}")
+        return FakeResponse()
+
+    monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(live.time, "sleep", sleeps.append)
+    assert live.fetch({"engine": "google_light", "q": "coffee"}, "test-key") == {"organic_results": []}
+    assert len(opens) == 2
+    assert len(sleeps) == 1
+
+
+def test_live_persistent_no_results_is_inconclusive_and_fails(monkeypatch, capsys):
+    check = live.Check("no results", {"engine": "google_light", "q": "rare"}, (), required_item_paths=(("organic_results", ("title",)),))
+    broken = live.Check("broken", {"engine": "google_light", "q": "coffee"}, (), required_item_paths=(("organic_results", ("title",)),))
+    calls = []
+
+    def fetch(params, key):
+        calls.append(params.copy())
+        if params["q"] == "coffee":
+            return {"organic_result": []}
+        return {"error": "Google hasn't returned any results for this query."}
+
+    monkeypatch.setattr(live, "fetch", fetch)
+    monkeypatch.setattr(live.time, "sleep", lambda delay: None)
+    name, error = live.run_check(check, "test-key")
+    assert isinstance(error, live.NoResults)
+    assert [call.get("no_cache") for call in calls] == [None, "true"]
+
+    monkeypatch.setenv("SERPAPI_KEY", "test-key")
+    monkeypatch.setattr(live, "build_checks", lambda: [check])
+    assert live.main() == 1
+    assert "No results (inconclusive" in capsys.readouterr().err
+
+    monkeypatch.setattr(live, "build_checks", lambda: [check, broken])
+    assert live.main() == 1
+    err = capsys.readouterr().err
+    assert err.index("Request or contract failures") < err.index("- broken") < err.index("No results (inconclusive") < err.index("- no results")
 
 
 def test_live_hotels_accept_a_later_property_with_complete_prices():

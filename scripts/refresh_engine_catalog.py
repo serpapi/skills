@@ -106,7 +106,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="report drift without writing")
     args = parser.parse_args()
-    existing = CATALOG_PATH.read_text()
+    existing = CATALOG_PATH.read_text(encoding="utf-8")
     rows = read_rows(existing.split(RESULT_KEY_HEADING, 1)[0])
     engines = load_playground()
     links, titles, notes = resolve_links(rows, engines)
@@ -129,7 +129,7 @@ def main():
             raise SystemExit("Engine index drifted; run scripts/refresh_engine_catalog.py")
         print("Engine index matches the current Playground and documentation index.")
     else:
-        CATALOG_PATH.write_text(updated)
+        CATALOG_PATH.write_text(updated, encoding="utf-8", newline="\n")
         print("Refreshed engine index; curated descriptions and response mappings preserved.")
 
 

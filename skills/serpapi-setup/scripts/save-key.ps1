@@ -76,8 +76,8 @@ function Read-SerpApiSecret {
         if ($form.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) {
             throw 'SerpApi setup cancelled; no key was saved.'
         }
-        if ([string]::IsNullOrWhiteSpace($inputBox.Text) -or $inputBox.Text -match '[\r\n]') {
-            throw 'Enter a nonempty, single-line API key.'
+        if ([string]::IsNullOrWhiteSpace($inputBox.Text) -or $inputBox.Text -match '\s') {
+            throw 'Enter a nonempty API key without spaces or line breaks.'
         }
         return ConvertTo-SecureString -String $inputBox.Text -AsPlainText -Force
     }
@@ -92,31 +92,50 @@ $serpapiDir = Join-Path $env:LOCALAPPDATA 'SerpApi'
 $serpapiKeyFile = Join-Path $serpapiDir 'api-key.dpapi'
 Assert-SerpApiStorePath $serpapiKeyFile
 if (Test-Path -LiteralPath $serpapiKeyFile) {
-    throw 'A stored key already exists; reuse it or explicitly rotate it.'
+    throw 'A stored key already exists. Reuse it, or replace it as described in credentials.md (Replace a stored key).'
 }
 $serpapiSecret = $null
 $serpapiPlain = $null
 $serpapiStream = $null
+$serpapiTemp = $null
 try {
     $serpapiSecret = Read-SerpApiSecret
     if ($null -eq $serpapiSecret -or $serpapiSecret.Length -eq 0) {
         throw 'No key was entered; nothing was saved.'
     }
     $serpapiPlain = [System.Net.NetworkCredential]::new('', $serpapiSecret).Password
-    if ([string]::IsNullOrWhiteSpace($serpapiPlain) -or $serpapiPlain -match '[\r\n]') {
-        throw 'Enter a nonempty, single-line API key.'
+    if ([string]::IsNullOrWhiteSpace($serpapiPlain) -or $serpapiPlain -match '\s') {
+        throw 'Enter a nonempty API key without spaces or line breaks.'
     }
     $serpapiPlain = $null
     $serpapiEncrypted = ConvertFrom-SecureString -SecureString $serpapiSecret
+    $serpapiBytes = [System.Text.Encoding]::UTF8.GetBytes($serpapiEncrypted)
     New-Item -ItemType Directory -Force -Path $serpapiDir | Out-Null
     Assert-SerpApiStorePath $serpapiKeyFile
-    # CreateNew also refuses a key created by another setup process while the prompt was open.
-    $serpapiStream = [System.IO.File]::Open($serpapiKeyFile, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
-    $serpapiBytes = [System.Text.Encoding]::UTF8.GetBytes($serpapiEncrypted)
+    # Write a private temporary file first so an interrupted save never leaves a partial key file.
+    $serpapiCandidate = Join-Path $serpapiDir ('.api-key.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $serpapiStream = [System.IO.File]::Open($serpapiCandidate, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $serpapiTemp = $serpapiCandidate
     $serpapiStream.Write($serpapiBytes, 0, $serpapiBytes.Length)
+    $serpapiStream.Flush($true)
+    $serpapiStream.Dispose()
+    $serpapiStream = $null
+    Assert-SerpApiStorePath $serpapiTemp
+    Assert-SerpApiStorePath $serpapiKeyFile
+    # Move refuses an existing destination, including a key saved by another setup process while the prompt was open.
+    [System.IO.File]::Move($serpapiTemp, $serpapiKeyFile)
+    $serpapiTemp = $null
 }
 finally {
     if ($null -ne $serpapiStream) { $serpapiStream.Dispose() }
+    if ($null -ne $serpapiTemp) {
+        # Remove only the temporary file this process created, and never through a link.
+        try {
+            Assert-SerpApiStorePath $serpapiTemp
+            [System.IO.File]::Delete($serpapiTemp)
+        }
+        catch {}
+    }
     if ($null -ne $serpapiSecret) { $serpapiSecret.Dispose() }
     $serpapiPlain = $null
     $serpapiEncrypted = $null

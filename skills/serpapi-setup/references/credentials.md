@@ -45,7 +45,7 @@ If `secret-tool` and an unlocked Secret Service are already available, have the 
 secret-tool store --label=SerpApi service serpapi
 ```
 
-Reuse an existing item; do not run `store` over it unless replacing the key is intended. Retrieve in the process that makes the request:
+Reuse an existing item; to replace it, see [Replace a stored key](#replace-a-stored-key). Retrieve in the process that makes the request:
 
 ```bash
 serpapi_load_key() {
@@ -73,7 +73,7 @@ This invokes the script in a single-threaded apartment for the dialog. Do not la
 
 When Python or another intermediate process launches `powershell.exe` from a PowerShell 7 environment, remove `PSModulePath` from the child environment only. Otherwise Windows PowerShell 5.1 can try to load incompatible PowerShell 7 modules and fail at `ConvertTo-SecureString`. See [Microsoft's module-path guidance](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_psmodulepath#starting-windows-powershell-from-powershell-7). A direct PowerShell 7 launch handles this itself.
 
-The helper writes DPAPI ciphertext to `%LOCALAPPDATA%\SerpApi\api-key.dpapi` and refuses blank input, existing files, and symbolic links or junctions in the path. It accepts no plaintext key argument. For a real user-operated console, append `-Terminal` to use `Read-Host -AsSecureString`. Windows PowerShell 5.1 and Windows `pwsh -STA` can run it. Remote, service, and headless sessions may have no interactive desktop; use their secret input mechanism instead.
+The helper writes DPAPI ciphertext to `%LOCALAPPDATA%\SerpApi\api-key.dpapi` and refuses blank input, keys containing whitespace, existing files, and symbolic links or junctions in the path. It accepts no plaintext key argument. For a real user-operated console, append `-Terminal` to use `Read-Host -AsSecureString`. Windows PowerShell 5.1 and Windows `pwsh -STA` can run it. Remote, service, and headless sessions may have no interactive desktop; use their secret input mechanism instead.
 
 The helper stores the key without changing the parent agent's environment. Load it in the PowerShell process that will issue the request. Trim the serialized text so files created with a trailing newline remain readable:
 
@@ -85,7 +85,7 @@ $serpapiKeyFile = Join-Path $env:LOCALAPPDATA 'SerpApi/api-key.dpapi'
 try {
   $serpapiSecret = (Get-Content -LiteralPath $serpapiKeyFile -Raw).Trim() | ConvertTo-SecureString
   $env:SERPAPI_KEY = [System.Net.NetworkCredential]::new('', $serpapiSecret).Password
-  if ([string]::IsNullOrWhiteSpace($env:SERPAPI_KEY) -or $env:SERPAPI_KEY -match '[\r\n]') { throw 'Stored key is empty or invalid.' }
+  if ([string]::IsNullOrWhiteSpace($env:SERPAPI_KEY) -or $env:SERPAPI_KEY -match '\s') { throw 'Stored key is empty or invalid.' }
 }
 catch {
   $env:SERPAPI_KEY = $null
@@ -102,7 +102,7 @@ The file belongs to that Windows user and machine. Supply credentials separately
 
 If an OS secret store is unavailable or the user prefers a file, use `${XDG_CONFIG_HOME:-$HOME/.config}/serpapi/api_key`. This is **permission-protected plaintext, not encrypted storage**. Use an OS store or managed secret if encryption is required. Ensure the chosen config directory is outside the repository and is not a shared or synced location.
 
-Run [save-key.sh](../scripts/save-key.sh) with Bash, resolving its path relative to this installed skill. It uses an existing `SERPAPI_KEY` or hidden terminal input, creates a `700` directory and `600` file, and refuses overwrites and symlinks at the store location. It resolves existing ancestors to reject Git worktrees, dot components, and a config parent writable by other users. Synced directories cannot be detected reliably; choose a local, unshared location. The helper stores the key; setup must still verify it with the API.
+Run [save-key.sh](../scripts/save-key.sh) with Bash, resolving its path relative to this installed skill. It prompts with hidden terminal input; pass `--from-env` to store an existing `SERPAPI_KEY` instead. It creates a `700` directory and `600` file, and refuses overwrites and symlinks at the store location. It resolves existing ancestors to reject Git worktrees, dot components, and a config parent writable by other users. Synced directories cannot be detected reliably; choose a local, unshared location. The helper stores the key; setup must still verify it with the API.
 
 ```bash
 bash /absolute/path/to/serpapi-setup/scripts/save-key.sh
@@ -120,7 +120,7 @@ serpapi_load_key() {
 serpapi_load_key
 ```
 
-Check ownership and permissions before reuse; require directory mode `700` and key-file mode `600`, and reject symlinks. Read with `cat` only inside the assignment above. Rotate only when intended, and verify the replacement through the selected route.
+Check ownership and permissions before reuse; require directory mode `700` and key-file mode `600`, and reject symlinks. Read with `cat` only inside the assignment above. To replace it, see [Replace a stored key](#replace-a-stored-key).
 
 ## Existing CLI login
 
@@ -135,6 +135,18 @@ Check ownership and permissions before reuse; require directory mode `700` and k
 Use the path reported by the installed CLI if its version differs. The file contains plaintext. The Unix implementation creates the directory with mode `700` and files with `600`; verify existing permissions. On Windows, verify the file's user ACL rather than assuming Unix mode bits provide protection. For encrypted storage, load an OS-stored key into `SERPAPI_KEY` instead of saving a second copy with `login`.
 
 The CLI reads its own config. Do not `source` a TOML file or print it to recover a key. If an authorized route switch requires reusing that file, parse it locally with an available TOML parser and pass the key directly into the requesting process without displaying it.
+
+## Replace a stored key
+
+Replace a key only after the user confirms. Collect the new key through the same hidden prompt or secret field, then verify it through the selected route. For CLI login, check both environment overrides by presence only. After replacement, verify that the requesting process uses the new credential, not an earlier override.
+
+| Store | Replacement |
+|---|---|
+| macOS Keychain | Have the user run `security add-generic-password -U -a "$USER" -s serpapi -w`; `-U` updates the existing item, and `-w` stays last so it prompts. |
+| Linux Secret Service | Rerun the `secret-tool store` command above; an item with the same attributes is replaced. |
+| Private file or DPAPI file | Recheck ownership and link protections; proceed only for a regular credential file. Move it to a fresh name in the same private directory, then rerun the helper in prompt mode. Use a move that fails if the destination exists, both for backup and restore. If saving fails, restore without overwriting. If verification fails or restore is blocked, keep the backup. Delete it only after the replacement verifies. |
+| CLI login | Rerun `serpapi login`; answer `y` only if it asks to replace a still-valid key, then enter the new key at the hidden prompt. |
+| Client secret field | Update the same field. |
 
 ## CI and remote agents
 

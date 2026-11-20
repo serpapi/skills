@@ -27,6 +27,7 @@ on:
       - 'uv.lock'
       - '.github/workflows/verify-engines.yml'
   push:
+    branches: [master]
     paths:
       - 'README.md'
       - 'AGENTS.md'
@@ -105,6 +106,34 @@ jobs:
         check:
           - name: Checker regression tests
             command: uv run --locked pytest
+          - name: Request examples against the bundled catalog
+            command: uv run --locked scripts/verify_engine_catalog.py --offline
+          - name: Skill format, syntax and local links
+            command: uv run --locked scripts/verify_doc_examples.py --offline --require-powershell
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - name: Require jq for extraction tests
+        if: matrix.check.name == 'Checker regression tests'
+        run: jq --version
+      - run: ${{ matrix.check.command }}
+
+  online-contracts:
+    name: ${{ matrix.check.name }}
+    # Pull requests run only the offline checks above; these fetch public SerpApi pages and links.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
           - name: Engine catalog and API contracts
             command: uv run --locked scripts/verify_engine_catalog.py
           - name: Skill format, syntax and links
@@ -118,9 +147,6 @@ jobs:
 
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
-      - name: Require jq for extraction tests
-        if: matrix.check.name == 'Checker regression tests'
-        run: jq --version
       - run: ${{ matrix.check.command }}
 
   platform-credentials:
@@ -161,4 +187,9 @@ jobs:
       - run: uv sync --locked
 
       - name: Check documented live response structures
-        run: uv run --locked scripts/verify_live_responses.py
+        run: |
+          if [ -z "${SERPAPI_KEY:-}" ] && [ "$GITHUB_REPOSITORY" != "serpapi/skills" ]; then
+            echo "::warning::SERPAPI_KEY is not configured for this repository; skipping live response checks."
+            exit 0
+          fi
+          uv run --locked scripts/verify_live_responses.py

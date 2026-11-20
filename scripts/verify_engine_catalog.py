@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Check request examples and response paths against live schemas, and report catalog drift."""
+"""Check request examples and response paths against live schemas, and report catalog drift.
+
+With --offline, check request examples against the bundled catalog without network access.
+"""
 
 from __future__ import annotations
 
+import argparse
 import ast
 import datetime as dt
 import functools
@@ -50,7 +54,7 @@ def fetch(url: str) -> str:
 @dataclass
 class EngineDoc:
     name: str
-    supported: set[str]
+    supported: set[str] | None  # None when only the bundled catalog is available.
     required: set[str]
     url: str = ""
     paths: set[str] = field(default_factory=set)
@@ -421,8 +425,9 @@ def validate_invocation(call: Invocation, docs: dict[str, EngineDoc]) -> list[st
     if engine not in docs:
         return [f"unknown engine {engine}"]
     doc, params, errors = docs[engine], call.params, []
-    allowed = doc.supported | {"api_key"}
-    errors.extend(f"unsupported {engine} parameter {key}" for key in sorted(set(params) - allowed))
+    if doc.supported is not None:
+        allowed = doc.supported | {"api_key"}
+        errors.extend(f"unsupported {engine} parameter {key}" for key in sorted(set(params) - allowed))
     required = doc.required - {"engine", "api_key"}
     errors.extend(f"{engine} requires {key}" for key in sorted(required) if key not in params or params[key] == "")
     for key, value in params.items():
@@ -539,14 +544,17 @@ def catalog_drift(catalog: dict[str, tuple[str, set[str]]], docs: dict[str, Engi
     return drift
 
 
-def main() -> int:
+def main(*, offline: bool = False) -> int:
     try:
         catalog, errors = parse_catalog(CATALOG_PATH.read_text())
-        docs = load_playground()
+        if offline:
+            docs = {engine: EngineDoc(engine, None, required | {"engine", "api_key"}, url) for engine, (url, required) in catalog.items()}
+        else:
+            docs = load_playground()
     except Exception as error:
         print(f"Catalog source/parse failure: {error}", file=sys.stderr)
         return 1
-    drift = catalog_drift(catalog, docs)
+    drift = [] if offline else catalog_drift(catalog, docs)
     if drift:
         print("Catalog drift, reported without failing this check (the weekly refresh or scripts/refresh_engine_catalog.py updates the snapshot):")
         for line in drift:
@@ -572,15 +580,21 @@ def main() -> int:
     except Exception as error:
         errors.append(f"response contract parse failure: {error}")
         claims = []
-    checked_claims = check_response_claims(claims, docs, errors)
+    checked_claims = 0 if offline else check_response_claims(claims, docs, errors)
     if errors:
         print("Catalog and contract checks failed:", file=sys.stderr)
         for error in sorted(set(errors)):
             print(f"- {error}", file=sys.stderr)
-    print(f"Checked {len(calls)} request examples across {len(DOCUMENTS)} Markdown files and {checked_claims}/{len(claims)} response paths against {len(docs)} Playground engines.")
+    if offline:
+        print(f"Checked {len(calls)} request examples across {len(DOCUMENTS)} Markdown files against the bundled catalog of {len(docs)} engines.")
+        print("Skipped Playground drift, supported-parameter lookup, and upstream response-path verification.")
+    else:
+        print(f"Checked {len(calls)} request examples across {len(DOCUMENTS)} Markdown files and {checked_claims}/{len(claims)} response paths against {len(docs)} Playground engines.")
     print("Dynamic values and prose are not executable contracts.")
     return int(bool(errors))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="check examples against the bundled catalog without network access")
+    raise SystemExit(main(offline=parser.parse_args().offline))

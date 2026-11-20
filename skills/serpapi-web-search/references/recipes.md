@@ -1,6 +1,6 @@
 # Search recipes
 
-Run these requests through the route verified by `serpapi-setup`. The JSON objects below describe request parameters, not the response format. Set `output=md` for agent searches. Place parameters inside MCP `params`, translate them to CLI `name=value` arguments, or to cURL `--data-urlencode` arguments using the setup guide. Use CLI examples only when that route was selected.
+Run these requests through the route verified by `serpapi-setup`. The JSON objects below describe request parameters, not the response format. Use Markdown to read content; use JSON when a follow-up requires an identifier or pagination metadata. Place parameters inside MCP `params`, translate them to CLI `name=value` arguments, or to cURL `--data-urlencode` arguments using the setup guide. Use CLI examples only when that route was selected.
 
 ## Nonstandard inputs
 
@@ -37,10 +37,10 @@ For cURL, retain the setup guide's stdin/file authentication. Add `json_restrict
 ## Find a business, then read its reviews
 
 ```json
-{"engine":"google_maps","type":"search","q":"The French Laundry Yountville California","output":"md"}
+{"engine":"google_maps","type":"search","q":"The French Laundry Yountville California","output":"json","json_restrictor":"place_results.title,place_results.address,place_results.data_id,local_results[].{title,address,data_id},error"}
 ```
 
-Select the matching business and follow its SerpApi reviews link with `output=md`. A reviews request uses the identifier from that link:
+Match the business by name and address in `place_results` or `local_results`, then pass that record's `data_id` to `google_maps_reviews` with `output=md`. If you already have the matching business's SerpApi reviews link, reuse its parameters through the same route with `output=md`; do not repeat the lookup.
 
 ```json
 {"engine":"google_maps_reviews","data_id":"<selected business data_id>","sort_by":"newestFirst","output":"md"}
@@ -52,16 +52,16 @@ For code that needs structured business records, request JSON explicitly and han
 serpapi search engine=google_maps type=search q='The French Laundry Yountville California' output=json --jq '(if .place_results then [.place_results] else (.local_results // []) end) | map({title, address, phone, rating, reviews, data_id})'
 ```
 
-## Follow an AI Overview link immediately
+## Read an AI Overview or follow its token immediately
 
 ```json
-{"engine":"google","q":"what is serpapi","output":"md"}
+{"engine":"google","q":"what is serpapi","output":"json","json_restrictor":"ai_overview,error"}
 ```
 
-Use an included overview directly. If the response provides a SerpApi continuation link, pass its `page_token` immediately to `google_ai_overview`; the token expires within one minute. If neither an overview nor a continuation link is returned, report its absence. See the [official token flow](https://serpapi.com/google-ai-overview-api).
+Read an included overview directly. If a follow-up is required, pass `ai_overview.page_token` immediately to `google_ai_overview` with `output=md`; it expires within one minute of the original search. If an existing Markdown response already supplies the token, as a field or in a SerpApi link, use it without repeating the search. If a successful JSON response contains neither overview content nor a token, report that no overview was returned. See the [official token flow](https://serpapi.com/google-ai-overview-api).
 
 ```json
-{"engine":"google_ai_overview","page_token":"<page_token from continuation link>","output":"md"}
+{"engine":"google_ai_overview","page_token":"<ai_overview.page_token>","output":"md"}
 ```
 
 ## Extract both flight groups
