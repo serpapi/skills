@@ -13,8 +13,12 @@ network_policies:
         tls: terminate
         rules:
           - allow: { method: GET, path: "/search.json" }
+          - allow: { method: GET, path: "/search.md" }
+          - allow: { method: POST, path: "/image" }
           - allow: { method: GET, path: "/account.json" }
           - allow: { method: GET, path: "/locations.json" }
           - allow: { method: GET, path: "/searches/**" }
+          - allow: { method: GET, path: "/llms.txt" }
+          - allow: { method: GET, path: "/*.md" }
     binaries:
       - { path: /home/sandbox/go/bin/serpapi }

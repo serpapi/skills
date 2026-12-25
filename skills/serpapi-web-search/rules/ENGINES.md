@@ -1,193 +1,44 @@
-# SerpApi Search Engines Catalog
+# SerpApi Search Engines — Live Discovery & Core Reference
 
-Complete list of 133 SerpApi search engines. Use the `engine` parameter to select the desired search engine. Prefer `_light` variants — they're faster and cheaper. See [response.md](response.md) for result keys by engine.
+SerpApi ships new engines weekly (200+ live APIs across search, e-commerce, travel, jobs, social, AI modes, and page extraction). Instead of maintaining a static list that drifts out of date, **query SerpApi's live catalog directly** (free, no API key required).
 
-## Google (69 engines)
+## Live Discovery (Zero-Drift)
 
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| google | Main Google Search results | q, location, gl, hl, google_domain |
-| google_light | Fast, essential Google Search results | q, location, gl, hl |
-| google_ai_mode | Google AI-powered search mode | q, gl, hl |
-| google_ai_overview | Google AI Overview results | q, gl, hl |
-| google_about_this_result | Google "About This Result" feature data | q, google_domain |
-| google_autocomplete | Google search autocomplete suggestions | q, gl, hl |
-| google_related_questions | Google "People Also Ask" questions | q, gl, hl |
-| google_images | Google Images search | q, location, ijn, safe |
-| google_images_light | Fast Google Images results | q, location, gl, hl |
-| google_images_related_content | Related content for Google Images | image_url, gl, hl |
-| google_reverse_image | Google reverse image search | image_url, gl, hl |
-| google_lens | Google Lens visual search | url, image_url |
-| google_news | Google News results | q, gl, hl, tbm=nws |
-| google_news_light | Fast Google News results | q, gl, hl |
-| google_shopping | Google Shopping product search | q, location, direct_link |
-| google_shopping_light | Fast Google Shopping results | q, location, gl, hl |
-| google_shopping_filters | Google Shopping filters and facets | q, tbs, gl, hl |
-| google_videos | Google Videos search | q, location, gl, hl |
-| google_videos_light | Fast Google Videos results | q, location, gl, hl |
-| google_short_videos | Google Short Videos (Shorts/TikTok style) | q, gl, hl |
-| google_local | Google Local results | q, location, gl, hl |
-| google_local_services | Google Local Services results | q, location, category |
-| google_maps | Google Maps search | q, ll, type |
-| google_maps_reviews | Reviews for a Google Maps place | data_id, hl, sort |
-| google_maps_directions | Directions from Google Maps | origin, destination |
-| google_maps_photos | Photos for a Google Maps place | data_id, hl |
-| google_maps_photo_meta | Metadata for Google Maps photos | data_id, photo_id |
-| google_maps_posts | Posts for a Google Maps place | data_id, hl |
-| google_maps_autocomplete | Google Maps autocomplete suggestions | q, ll |
-| google_maps_contributor_reviews | Google Maps contributor reviews | contributor_id, gl, hl |
-| google_jobs | Google for Jobs search | q, location, chips |
-| google_jobs_listing | Detailed Google Jobs listing | q, j_id, htidocid |
-| google_scholar | Google Scholar results | q, as_ylo, as_yhi |
-| google_scholar_author | Google Scholar author profile | author_id, hl |
-| google_scholar_case_law | Google Scholar case law details | case_id |
-| google_scholar_cite | Google Scholar citation details | q, hl |
-| google_scholar_profiles | Google Scholar user profiles | mapex, hl |
-| google_patents | Google Patents results | q, patent_number, country |
-| google_patents_details | Individual patent details | patent_id, hl |
-| google_finance | Google Finance stock/market data | q, window |
-| google_finance_markets | Google Finance market overview | market |
-| google_flights | Google Flights search | departure_id, arrival_id, outbound_date, type |
-| google_flights_airports | Google Flights airport information | q, hl |
-| google_flights_autocomplete | Google Flights autocomplete | q, hl |
-| google_flights_deals | Google Flights deal discovery (no fixed route) | departure_id, outbound_date, gl, hl |
-| google_hotels | Google Hotels search | q, check_in_date, check_out_date |
-| google_hotels_ads | Google Hotels advertisements | q, hl |
-| google_hotels_autocomplete | Google Hotels autocomplete suggestions | q, gl, hl |
-| google_hotels_photos | Google Hotels photos | q, hl |
-| google_hotels_reviews | Google Hotels reviews | q, hl |
-| google_hotels_properties | Google Hotels property results | q, hl |
-| google_trends | Google Trends results | q, geo, date |
-| google_trends_autocomplete | Google Trends autocomplete | q, hl |
-| google_trends_news | Google Trends news articles | q, geo, hl |
-| google_trends_trending_now | Google Trends trending searches | geo, hl |
-| google_events | Google Events search | q, location, gl, hl |
-| google_play | Google Play Store results | q, store, gl, hl |
-| google_play_product | Google Play product details | product_id, gl |
-| google_play_reviews | Google Play product reviews | product_id, gl |
-| google_play_books | Google Play Books search | q, gl, hl |
-| google_play_games | Google Play Games search | q, gl, hl |
-| google_play_movies | Google Play Movies search | q, gl, hl |
-| google_ads | Google Ads — keyword-level sponsored results (higher rate than google) 🔒 | q, location |
-| google_ads_transparency_center | Google Ads Transparency Center — lookup by advertiser | q, customer_id |
-| google_ads_transparency_center_ad_details | Individual ad creative details | advertiser_id, creative_id |
-| google_immersive_product | Google Immersive Product results | q, product_id |
-| google_forums | Google Forums results | q, gl, hl |
-| google_travel | Google Travel results | q, gl, hl |
-| google_travel_explore | Google Travel Explore destinations | travel_type, destination |
+```bash
+# List all 200+ live engines as JSON (cached locally 24h; add --refresh to force)
+serpapi docs
 
-## Bing (9 engines)
+# Search by topic, site, or keyword
+serpapi docs --search flights
+serpapi docs --search jobs
+serpapi docs --search amazon
 
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| bing | Main Bing Search results | q, location, cc, mkt |
-| bing_images | Bing Images search | q, mkt, safeSearch |
-| bing_news | Bing News search | q, mkt, freshness |
-| bing_shopping | Bing Shopping search | q, mkt, price |
-| bing_videos | Bing Videos search | q, mkt, count |
-| bing_copilot | Bing Copilot results | q, cc |
-| bing_maps | Bing Maps search | q, cp, lat, lon |
-| bing_product | Bing Product results | product_id, mkt |
-| bing_reverse_image | Bing reverse image search | image_url, cc, mkt |
+# Read any engine's full Markdown spec (parameters, example request, response JSON)
+serpapi docs google_flights
+serpapi docs extract
+serpapi docs tiktok_shop
+```
 
-## DuckDuckGo + AI Web (5 engines)
+**Without `serpapi-cli` (curl / HTTP):**
+- Full catalog index: `https://serpapi.com/llms.txt`
+- Any engine's Markdown spec: `https://serpapi.com/<slug>.md` (e.g. `https://serpapi.com/google-flights-api.md`)
+- Online catalog: [serpapi.com/search-engine-apis](https://serpapi.com/search-engine-apis)
 
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| duckduckgo | Main DuckDuckGo Search results | q, kl, l |
-| duckduckgo_light | Fast DuckDuckGo Search results | q, kl, l |
-| duckduckgo_maps | DuckDuckGo Maps results | q, kl, l, lat, lon |
-| duckduckgo_news | DuckDuckGo News results | q, kl, l, df |
-| brave_ai_mode | Brave AI Mode search | q, gl, hl |
+## High-Frequency Core Engines
 
-## Yahoo, Yandex, Baidu, Naver (15 engines)
+Prefer `_light` variants when available (faster, smaller). Pass `--md` (`output=md`) for LLM-optimized Markdown (50–90% fewer tokens).
 
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| yahoo | Yahoo! Search results | p, vc, pz |
-| yahoo_images | Yahoo! Images results | p, pz, imgtype |
-| yahoo_shopping | Yahoo! Shopping results | p, pz, sort |
-| yahoo_videos | Yahoo! Videos results | p, pz, duration |
-| yandex | Yandex Search results | text, lr, p |
-| yandex_images | Yandex Images results | text, lr, p |
-| yandex_videos | Yandex Videos search | text, lr, duration |
-| baidu | Baidu Search results | wd, pn, rn |
-| baidu_news | Baidu News search | word, pn, rn |
-| naver | Naver Search results | query, where, start |
-| naver_ai_overview | Naver AI Overview results | query |
-| naver_images | Naver Images results | query, where, start |
-| naver_news | Naver News results | query, where, start |
-| naver_shopping | Naver Shopping results | query, where, start |
-| naver_videos | Naver Videos results | query, where, start |
-
-## Shopping (13 engines)
-
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| amazon | Amazon product search | k, page, sort |
-| amazon_product | Amazon product details | asin |
-| amazon_reviews | Amazon product reviews | asin |
-| ebay | eBay product search | _nkw, _pgn, _sop |
-| ebay_product | eBay product details | item_id, epid |
-| ebay_deals | eBay deals results | q |
-| walmart | Walmart product search | query, page, sort |
-| walmart_product | Walmart product details | product_id |
-| walmart_reviews | Walmart product reviews | product_id, page |
-| walmart_product_sellers | Walmart product sellers | product_id |
-| home_depot | Home Depot product search | q, page, sort |
-| home_depot_product | Home Depot product details | product_id |
-| home_depot_product_reviews | Home Depot product reviews | product_id, page |
-
-## Travel & Local (10 engines)
-
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| tripadvisor | Tripadvisor results | q, location_id |
-| tripadvisor_place | Tripadvisor place details | data_id |
-| tripadvisor_reviews | Tripadvisor place reviews | location_id |
-| yelp | Yelp business search | find_desc, find_loc |
-| yelp_place | Yelp business details | place_id |
-| yelp_reviews | Yelp reviews | place_id, start |
-| opentable | OpenTable results | q, metroId |
-| open_table_reviews | OpenTable reviews | restaurant_id |
-| apple_maps | Apple Maps local search | query, location |
-| apple_maps_places | Apple Maps Places details | q, gl, hl |
-
-## Media (9 engines)
-
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| youtube | YouTube Search results | search_query, sp |
-| youtube_video | YouTube video details | v, video_id |
-| youtube_video_transcript | YouTube video transcript | v, lang |
-| youtube_channel | YouTube channel results | channel_id, sp |
-| youtube_playlist | YouTube playlist results | list, sp |
-| youtube_shorts | YouTube shorts results | search_query, sp |
-| apple_app_store | Apple App Store results | term, country |
-| apple_product | Apple App Store product details | id, country |
-| apple_reviews | Apple App Store reviews | id, country |
-
-## Social (2 engines)
-
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| instagram_profile | Instagram public profile data | profile_id |
-| facebook_profile | Facebook public profile data | profile_id |
-
-## SerpApi Search Index (Alpha)
-
-SerpApi's own first-party search index — no Google/Bing scraping. Results come directly from SerpApi's own crawled web index. Zero external API dependency, fastest response, fully private.
-
-| Engine | Description | Key Parameters |
-|--------|-------------|----------------|
-| `search_index` | SerpApi's own crawled web index — fastest, private, no scraping (actively improving; alpha) | `q` |
-
-CLI: `serpapi search engine=search_index q="your query"`
-HTTP: `GET https://serpapi.com/search.json?engine=search_index&q=...&api_key=...`
-Docs: [serpapi.com/search-index-api](https://serpapi.com/search-index-api)
-
-> **Note:** Alpha — ranking and coverage are actively improving. Will be the best LLM-native search option as it matures.
+| Category | Core Engines | Non-Standard Query Param |
+|---|---|---|
+| **Web & LLM Index** | `google_light` (default), `google`, `search_index` (SerpApi's LLM-first web index), `bing`, `duckduckgo`, `duckduckgo_light`, `brave`, `startpage`, `wikipedia` | `yahoo` (`p`), `yandex` (`text`), `naver` (`query`) |
+| **Page Extraction** | `extract` (`mode=scrape`, `mode=map`, `mode=crawl` — CLI shortcuts: `serpapi extract`, `serpapi map`, `serpapi crawl`) | `url` |
+| **AI Search Modes** | `google_ai_mode`, `google_ai_overview`, `google_gemini`, `bing_copilot`, `brave_ai_mode`, `duck_ai`, `naver_ai_mode` | `google_ai_overview` (`page_token`), `naver_*` (`query`) |
+| **News, Images, Video** | `google_news_light`, `google_images_light`, `google_lens` (CLI `--image`), `google_videos_light`, `youtube`, `youtube_video_transcript`, `tiktok_discover`, `tiktok_explore`, `tiktok_video` | `youtube` (`search_query`), `youtube_video_transcript` (`v`), `google_lens` (`url` or `image_id`) |
+| **Shopping & E-Commerce** | `google_shopping_light`, `amazon`, `amazon_product`, `ebay`, `walmart`, `home_depot`, `target`, `best_buy`, `costco`, `etsy`, `tiktok_shop` | `amazon` (`k`), `ebay` (`_nkw`), `walmart` (`query`) |
+| **Travel & Local** | `google_maps`, `google_maps_reviews`, `google_flights`, `google_hotels`, `airbnb`, `booking`, `expedia_flights`, `expedia_hotels`, `skyscanner_flights`, `tripadvisor`, `yelp`, `apple_maps` | `google_flights` (`departure_id`, `arrival_id`, `outbound_date`), `google_maps_reviews` (`data_id`), `yelp` (`find_desc`, `find_loc`) |
+| **Finance, Academic, Legal** | `google_finance`, `yahoo_finance`, `google_scholar`, `google_scholar_case_law`, `google_patents`, `researchgate_publications`, `google_trends` | `google_scholar_case_law` (`case_id`) |
+| **Jobs, Real Estate, Social** | `google_jobs`, `linkedin_jobs`, `indeed_jobs`, `glassdoor_jobs`, `upwork_jobs`, `zillow`, `realtor`, `linkedin_profile`, `instagram_profile`, `facebook_profile`, `trustpilot_reviews`, `crunchbase_profile` | Run `serpapi docs <engine>` for exact params |
+| **App Stores** | `apple_app_store`, `apple_product`, `apple_reviews`, `google_play`, `google_play_product`, `chrome_web_store` | `apple_app_store` (`term`), `apple_product`/`apple_reviews` (`product_id`) |
 
 ---
-Full online engine catalog: [serpapi.com/search-engine-apis](https://serpapi.com/search-engine-apis) · Pricing: [serpapi.com/pricing](https://serpapi.com/pricing) · Usage covered in [SKILL.md](../SKILL.md).
-
+Response keys: [response.md](response.md) · Usage: [SKILL.md](../SKILL.md) · Live catalog: `serpapi docs` / [serpapi.com/llms.txt](https://serpapi.com/llms.txt)

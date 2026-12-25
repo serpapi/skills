@@ -51,7 +51,8 @@ serpapi search engine=google_light q="AI announcements" tbs=qdr:w
 | `zero_trace` | string | Enterprise. ZDR — no data stored on SerpApi. |
 | `device` | string | `desktop` (default), `tablet`, `mobile`. |
 | `async` | string | Async submit; retrieve via [Archive API](https://serpapi.com/search-archive-api). |
-| `output` | string | `json` (default) or `html`. |
+| `output` | string | `json` (default), `md` (LLM-optimized Markdown, 50–90% fewer tokens; CLI shorthand `--md`), `html`, `plain`, or `csv`. |
+| `json_restrictor` | string | Server-side field filter (CLI `--fields`), e.g. `organic_results[0:5]`. Combines with `output=md` for smallest output. |
 
 **Conflicts:** `no_cache` + `async` incompatible. `async` not for [Ludicrous Speed](https://serpapi.com/ludicrous-speed). `zero_trace` always costs 1 credit.
 
