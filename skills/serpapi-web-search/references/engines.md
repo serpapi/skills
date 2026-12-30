@@ -371,10 +371,10 @@ If an engine isn't listed, check [the live documentation index](https://serpapi.
 | Maps Reviews (`google_maps_reviews`) | `reviews` |
 | Videos (`google_videos_light`) | `video_results` |
 | YouTube (`youtube`) | `video_results` |
-| Extract (`extract`) | `markdown`, `page_information` |
+| Extract (`extract`) — scrape | `markdown`, `page_information` |
 | Scholar (`google_scholar`) | `organic_results` |
 | Flights (`google_flights`) | `best_flights`, `other_flights` |
-| Finance (`google_finance`) | `summary`, `graph`, `news_results` |
+| Finance (`google_finance`) | `summary`, `graph`, `news_results` (when present) |
 | Hotels (`google_hotels`) | `properties` |
 | Trends (`google_trends`) | `interest_over_time`, `interest_by_region`, `related_queries`, or `related_topics`, selected by `data_type` |
 | Sports (`google_sports`) | `game_results`, `league_results`, `team_results` (by `type`) |

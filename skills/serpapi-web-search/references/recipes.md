@@ -32,7 +32,7 @@ In CLI sessions, use `--fields` with Markdown output:
 serpapi search engine=google_light q=coffee output=md --fields 'organic_results[0:5],error'
 ```
 
-For cURL, retain the setup guide's stdin/file authentication. Add `json_restrictor` to that request; do not put the key in command arguments or install jq for a cURL-only setup.
+For cURL, keep the setup guide's stdin/file authentication. Replace the probe's `json_restrictor` with the task's filter rather than adding a second one. Do not put the key in command arguments or install jq for a cURL-only setup.
 
 ## Find a business, then read its reviews
 

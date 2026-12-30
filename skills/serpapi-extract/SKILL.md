@@ -21,8 +21,8 @@ For CLI or cURL, use the [CLI](../serpapi-setup/references/cli.md) or [cURL](../
 | Discover site URLs from links and sitemaps | `map` | URL list |
 | Follow links and extract multiple pages on the same site | `crawl` | Each page's content under its URL |
 
-Use `output=md` for agent tasks in all three modes. Use JSON for requested structured data, programmatic parsing, or usage accounting; page content is in top-level `markdown`. JSON `markdown` is [capped at 50,000 characters](https://serpapi.com/extract-markdown-output) per page. At that length, treat it as potentially truncated and retrieve the affected page with `mode=scrape` and `output=md` before treating it as complete.
-If explicitly needed, `output=html` returns the raw fetched HTML.
+Use `output=md` for agent tasks in all three modes. For structured data, parsing, or usage accounting, use JSON: read `markdown` for scrape, `pages[].markdown` for crawl, and `urls[]` for map. JSON `markdown` is [capped at 50,000 characters](https://serpapi.com/extract-markdown-output) per page. At that limit, fetch the affected page with `mode=scrape` and `output=md` before treating it as complete.
+For raw HTML, use `output=html` with the CLI or cURL. MCP accepts only `md` and `json`.
 
 Set a crawl's `max_pages` to fit the task, counting the starting page. Each successfully extracted uncached page consumes one credit.
 A crawl stops at 100 pages and depth 3 (defaults 10 and 2); map and crawl stay on the starting host unless `include_subdomains=true`.

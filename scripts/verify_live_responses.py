@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import datetime as dt
+import http.client
 import json
 import os
 import re
@@ -121,7 +122,7 @@ def build_checks() -> list[Check]:
         Check("Google Maps list", {"engine": "google_maps", "type": "search", "q": "coffee shops Austin Texas"}, (), required_item_paths=items("local_results", "title", "address", "rating", "reviews")),
         Check("Google Maps reviews", {"engine": "google_maps_reviews", "data_id": "0x89c25090129c363d:0x40c6a5770d25022b"}, (), required_item_paths=items("reviews", "rating", "snippet", "date")),
         Check("YouTube", {"engine": "youtube", "search_query": "machine learning tutorial"}, (), required_item_paths=items("video_results", "title", "link", "views", "length")),
-        Check("Google Finance", {"engine": "google_finance", "q": "AAPL:NASDAQ"}, ("summary.price", "summary.extracted_price", "summary.exchange", "summary.currency", "graph[]", "news_results[]")),
+        Check("Google Finance", {"engine": "google_finance", "q": "AAPL:NASDAQ"}, ("summary.price", "summary.extracted_price", "summary.exchange", "summary.currency", "graph[]")),
         Check("Google Flights", {"engine": "google_flights", "departure_id": "JFK", "arrival_id": "LAX", "outbound_date": flight_date, "type": "2"}, (), alternative_item_paths=tuple((root, ("price", "total_duration", "flights[].airline")) for root in ("best_flights", "other_flights"))),
         Check("Google Hotels", {"engine": "google_hotels", "q": "hotels in Kyoto", "check_in_date": check_in, "check_out_date": check_out, "adults": "2", "sort_by": "8"}, (), required_item_paths=items("properties", "name", "rate_per_night.extracted_lowest", "total_rate.extracted_lowest", "overall_rating")),
         Check("Google Jobs", {"engine": "google_jobs", "q": "software engineer"}, (), required_item_paths=items("jobs_results", "title", "company_name", "location")),
@@ -170,7 +171,7 @@ def fetch(params: dict[str, str], api_key: str, response_format: str = "json") -
                 detail += " (hourly limit or exhausted searches; not retried)"
             if error.code not in {500, 502, 503, 504} or attempt == 1:
                 raise RuntimeError(detail) from None
-        except (TimeoutError, urllib.error.URLError) as error:
+        except (OSError, http.client.IncompleteRead) as error:
             if attempt == 1:
                 raise RuntimeError(type(error).__name__) from None
         time.sleep(2)

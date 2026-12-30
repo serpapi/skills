@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import concurrent.futures
 import argparse
+import http.client
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -90,18 +92,27 @@ def check_external_link(url: str) -> tuple[str, str | None]:
         url,
         headers={"Accept": "text/html,text/plain,*/*;q=0.8", "User-Agent": "Mozilla/5.0 serpapi-skills-doc-check/1"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            if response.status >= 400:
-                return url, f"HTTP {response.status}"
-    except urllib.error.HTTPError as error:
-        if error.code in {403, 429}:
-            print(f"WARNING external link could not be checked (HTTP {error.code}): {url}")
+    for attempt in range(2):
+        if attempt:
+            time.sleep(2)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if response.status < 400:
+                    return url, None
+                status = response.status
+        except urllib.error.HTTPError as error:
+            status = error.code
+            error.close()
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            if attempt == 0 and isinstance(error, (OSError, http.client.IncompleteRead)):
+                continue
+            return url, f"{type(error).__name__}: {error}"
+        if status in {403, 429}:
+            print(f"WARNING external link could not be checked (HTTP {status}): {url}")
             return url, None
-        return url, f"HTTP {error.code}"
-    except Exception as error:
-        return url, f"{type(error).__name__}: {error}"
-    return url, None
+        if status not in {500, 502, 503, 504} or attempt:
+            return url, f"HTTP {status}"
+    raise AssertionError("retry loop exhausted")
 
 
 def main() -> int:

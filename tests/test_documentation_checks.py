@@ -1,3 +1,4 @@
+import http.client
 import json
 import re
 import shlex
@@ -5,6 +6,7 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -731,6 +733,14 @@ def test_actual_flight_extraction_handles_either_result_section(roots):
     assert json.loads(result.stdout) == [{"price": 120, "airline": "Test Air"}] * len(roots)
 
 
+def test_live_finance_requires_quote_and_graph_but_not_news():
+    check = next(check for check in live.build_checks() if check.name == "Google Finance")
+    quote = {"price": "$120", "extracted_price": 120, "exchange": "NASDAQ", "currency": "USD"}
+    assert live.validate(check, {"summary": quote, "graph": [{"price": 120}]}) is None
+    assert live.validate(check, {"summary": quote, "graph": []})
+    assert live.validate(check, {"graph": [{"price": 120}]})
+
+
 def test_live_flights_accept_other_flights_but_require_a_complete_group():
     check = next(check for check in live.build_checks() if check.name == "Google Flights")
     item = {"price": 120, "total_duration": 200, "flights": [{"airline": "Test Air"}]}
@@ -794,6 +804,8 @@ class FakeHTTPError(live.urllib.error.HTTPError):
 
 
 class FakeResponse:
+    status = 200
+
     def __enter__(self):
         return self
 
@@ -822,13 +834,18 @@ def test_live_fetch_does_not_retry_429(monkeypatch, body):
     assert sleeps == []
 
 
-def test_live_fetch_retries_503_once(monkeypatch):
+@pytest.mark.parametrize("failure", [
+    FakeHTTPError(503, b"{}"),
+    ConnectionResetError(),
+    http.client.IncompleteRead(b"{"),
+])
+def test_live_fetch_retries_transient_failure_once(monkeypatch, failure):
     opens, sleeps = [], []
 
     def open_url(request, timeout):
         opens.append(request)
         if len(opens) == 1:
-            raise FakeHTTPError(503, b"{}")
+            raise failure
         return FakeResponse()
 
     monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
@@ -836,6 +853,28 @@ def test_live_fetch_retries_503_once(monkeypatch):
     assert live.fetch({"engine": "google_light", "q": "coffee"}, "test-key") == {"organic_results": []}
     assert len(opens) == 2
     assert len(sleeps) == 1
+
+
+@pytest.mark.parametrize("failure", [FakeHTTPError(500, b""), ConnectionResetError()])
+def test_external_link_recovers_after_one_retry(monkeypatch, failure):
+    url = "https://example.com"
+    open_url = Mock(side_effect=[failure, FakeResponse()])
+    monkeypatch.setattr(doc_examples.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(doc_examples.time, "sleep", lambda delay: None)
+    assert doc_examples.check_external_link(url) == (url, None)
+    assert open_url.call_count == 2
+
+
+@pytest.mark.parametrize("status,attempts,expected", [
+    (403, 1, None), (429, 1, None), (404, 1, "HTTP 404"), (503, 2, "HTTP 503"),
+])
+def test_external_link_limits_retries(monkeypatch, status, attempts, expected):
+    url = "https://example.com"
+    open_url = Mock(side_effect=FakeHTTPError(status, b""))
+    monkeypatch.setattr(doc_examples.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(doc_examples.time, "sleep", lambda delay: None)
+    assert doc_examples.check_external_link(url) == (url, expected)
+    assert open_url.call_count == attempts
 
 
 def test_live_persistent_no_results_is_inconclusive_and_fails(monkeypatch, capsys):
