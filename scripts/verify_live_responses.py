@@ -257,7 +257,14 @@ def run_check(check: Check, api_key: str) -> tuple[str, str | NoResults | None]:
                 error = http_error_detail(exc)
             if exc.code not in {500, 502, 503, 504}:
                 break
-        except (OSError, http.client.IncompleteRead, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except (
+            OSError,
+            http.client.IncompleteRead,
+            http.client.BadStatusLine,
+            http.client.LineTooLong,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
             error = type(exc).__name__
         except (RuntimeError, ValueError, http.client.HTTPException) as exc:
             error = str(exc) or type(exc).__name__

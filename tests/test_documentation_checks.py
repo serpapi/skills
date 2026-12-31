@@ -858,6 +858,8 @@ def test_live_check_does_not_retry_client_errors(monkeypatch, status, body):
     FakeHTTPError(503, b"{}"),
     ConnectionResetError(),
     http.client.IncompleteRead(b"{"),
+    http.client.BadStatusLine("not-http"),
+    http.client.LineTooLong("header line"),
     io.BytesIO(b'{"organic_results":'),
 ])
 def test_live_check_retries_transient_failure_without_cache(monkeypatch, failure):
@@ -871,6 +873,14 @@ def test_live_check_retries_transient_failure_without_cache(monkeypatch, failure
     assert "no_cache" not in first.args[0].full_url
     assert "no_cache=true" in retry.args[0].full_url
     assert sleeps == [2]
+
+
+def test_live_check_does_not_retry_invalid_url(monkeypatch):
+    open_url = Mock(side_effect=http.client.InvalidURL("invalid URL"))
+    monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(live.time, "sleep", lambda delay: pytest.fail("unexpected retry"))
+    assert live.run_check(live.Check("client", {}, ()), "test-key") == ("client", "invalid URL")
+    assert open_url.call_count == 1
 
 
 def test_live_validation_and_http_failures_share_one_retry(monkeypatch):
