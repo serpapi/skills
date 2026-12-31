@@ -104,7 +104,11 @@ Only the live checker needs a real key. Get one from the [SerpApi dashboard](htt
 uv run --locked scripts/verify_live_responses.py
 ```
 
-The current suite has 33 response contracts (31 search, one Extract scrape, and one Markdown search), with six requests in parallel. It permits one retry for transport failures, HTTP 5xx errors, and transient no-results errors, so a run may issue more requests than contracts. HTTP 429 is not retried: it means the hourly limit or the account's searches are exhausted, and SerpApi sends no retry delay. A result-list contract passes when any one item has all the documented fields. Travel dates are generated at runtime. HTTP 200 responses containing an API `error` fail. Empty result lists and persistent no-results errors are reported separately as inconclusive and still fail, because the contract was not verified. A missing key exits with status 2; a failed or inconclusive contract exits with status 1.
+The current suite has 33 response contracts (31 search, one Extract scrape, and one Markdown search), with six requests in parallel. A result-list contract passes when any one item has all the documented fields. Travel dates are generated at runtime.
+
+If a request fails in transit, returns HTTP 500/502/503/504, or fails response validation (including an API `error` in HTTP 200), the checker waits two seconds and retries only that check with `no_cache=true`. Each check gets at most two requests total, even if the failure changes. The retry can consume another credit. HTTP 4xx responses are never retried, including HTTP 429 (hourly limit or exhausted searches).
+
+The final attempt determines the result. Empty result lists and persistent no-results errors are reported separately as inconclusive and still fail, because the contract was not verified. A missing key exits with status 2; a failed or inconclusive contract exits with status 1.
 
 Walmart reviews is currently excluded from live checks after repeated upstream HTTP 503 responses. The offline checker validates its catalog row; the online catalog checker verifies its documented response paths.
 
