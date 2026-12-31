@@ -148,41 +148,35 @@ def fetch(params: dict[str, str], api_key: str, response_format: str = "json") -
     query = urllib.parse.urlencode({**params, "api_key": api_key})
     headers = {"User-Agent": "serpapi-skills-live-check/1"}
     request = urllib.request.Request(f"{SEARCH_URL}?{query}", headers=headers)
-    for attempt in range(2):
+    with urllib.request.urlopen(request, timeout=90) as response:
+        body = response.read()
+    if response_format == "markdown":
+        text = body.decode("utf-8")
         try:
-            with urllib.request.urlopen(request, timeout=90) as response:
-                body = response.read()
-                if response_format == "markdown":
-                    text = body.decode("utf-8")
-                    try:
-                        return json.loads(text)
-                    except json.JSONDecodeError:
-                        return text
-                return json.loads(body)
-        except urllib.error.HTTPError as error:
-            detail = f"HTTP {error.code}"
-            try:
-                body_error = json.load(error).get("error")
-            except Exception:
-                body_error = None
-            if body_error:
-                detail += f": {body_error}"
-            if error.code == 429:
-                detail += " (hourly limit or exhausted searches; not retried)"
-            if error.code not in {500, 502, 503, 504} or attempt == 1:
-                raise RuntimeError(detail) from None
-        except (OSError, http.client.IncompleteRead) as error:
-            if attempt == 1:
-                raise RuntimeError(type(error).__name__) from None
-        time.sleep(2)
-    raise AssertionError("retry loop exhausted")
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+    return json.loads(body)
+
+
+def http_error_detail(error: urllib.error.HTTPError) -> str:
+    detail = f"HTTP {error.code}"
+    try:
+        body = json.load(error)
+    except (ValueError, OSError, http.client.HTTPException):
+        body = None
+    if isinstance(body, dict) and body.get("error"):
+        detail += f": {body['error']}"
+    if error.code == 429:
+        detail += " (hourly limit or exhausted searches; not retried)"
+    return detail
 
 
 def validate(check: Check, data: Any) -> str | NoResults | None:
     if isinstance(data, dict) and "error" in data:
         if "hasn't returned any results" in str(data["error"]):
             return NoResults(str(data["error"]))
-        return str(data["error"])
+        return str(data["error"]) or "API error"
     if check.response_format == "markdown":
         if not isinstance(data, str):
             return "expected a Markdown response body"
@@ -250,24 +244,29 @@ def redact(message: str, api_key: str) -> str:
 
 
 def run_check(check: Check, api_key: str) -> tuple[str, str | NoResults | None]:
-    try:
-        for attempt in range(2):
-            params = {**check.params, "no_cache": "true"} if attempt else check.params
+    params = check.params
+    for attempt in range(2):
+        if attempt:
+            time.sleep(2)
+            params = {**check.params, "no_cache": "true"}
+        try:
             data = fetch(params, api_key, "markdown") if check.response_format == "markdown" else fetch(params, api_key)
             error = validate(check, data)
-            if (
-                attempt == 0
-                and isinstance(data, dict)
-                and "hasn't returned any results" in str(data.get("error", ""))
-            ):
-                time.sleep(2)
-                continue
+        except urllib.error.HTTPError as exc:
+            with exc:
+                error = http_error_detail(exc)
+            if exc.code not in {500, 502, 503, 504}:
+                break
+        except (OSError, http.client.IncompleteRead, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            error = type(exc).__name__
+        except (RuntimeError, ValueError, http.client.HTTPException) as exc:
+            error = str(exc) or type(exc).__name__
             break
-    except Exception as error:
-        return check.name, redact(str(error) or type(error).__name__, api_key)
+        if error is None:
+            return check.name, None
     if isinstance(error, NoResults):
         return check.name, NoResults(redact(error.detail, api_key))
-    return check.name, redact(error, api_key) if error else None
+    return check.name, redact(error, api_key)
 
 
 def main() -> int:

@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import re
 import shlex
@@ -699,12 +700,19 @@ def test_live_markdown_validation_requires_success_metadata_and_linked_results()
     assert live.validate(check, "---\nsearch_metadata:\n  status: Success\n---\n## Other Results\n[Coffee](https://example.com)")
 
 
-def test_live_retry_recovers_from_transient_no_results_response(monkeypatch):
-    check = live.Check("retry", {"engine": "google_images", "q": "sunset"}, ("organic_results[].title",))
-    responses = [
-        {"error": "Google Images hasn't returned any results. Try changing your query."},
-        {"organic_results": [{"title": "Recovered"}]},
-    ]
+@pytest.mark.parametrize("first_response", [
+    {"error": "Google hasn't returned any results. Try changing your query."},
+    {"error": "Failed to retrieve maps results."},
+    {"error": "Search temporarily unavailable."},
+    {"organic_results": []},
+    {"organic_results": [{"link": "https://example.com"}]},
+])
+def test_live_check_retries_failed_validation_without_cache(monkeypatch, first_response):
+    check = live.Check(
+        "retry", {"engine": "google_light", "q": "sunset"}, (),
+        required_item_paths=live.items("organic_results", "title"),
+    )
+    responses = [first_response, {"organic_results": [{"title": "Recovered"}]}]
     calls = []
 
     def fetch(params, key):
@@ -715,10 +723,19 @@ def test_live_retry_recovers_from_transient_no_results_response(monkeypatch):
     monkeypatch.setattr(live.time, "sleep", lambda delay: None)
     assert live.run_check(check, "test-key") == ("retry", None)
     assert calls == [
-        ({"engine": "google_images", "q": "sunset"}, "test-key"),
-        ({"engine": "google_images", "q": "sunset", "no_cache": "true"}, "test-key"),
+        ({"engine": "google_light", "q": "sunset"}, "test-key"),
+        ({"engine": "google_light", "q": "sunset", "no_cache": "true"}, "test-key"),
     ]
-    assert check.params == {"engine": "google_images", "q": "sunset"}
+    assert check.params == {"engine": "google_light", "q": "sunset"}
+
+
+def test_live_check_does_not_pass_on_empty_api_error(monkeypatch):
+    fetch = Mock(return_value={"error": ""})
+    monkeypatch.setattr(live, "fetch", fetch)
+    monkeypatch.setattr(live.time, "sleep", lambda delay: None)
+    _, error = live.run_check(live.Check("empty error", {}, ()), "test-key")
+    assert error == "API error"
+    assert fetch.call_count == 2
 
 
 @pytest.mark.parametrize("roots", [(), ("best_flights",), ("other_flights",), ("best_flights", "other_flights")])
@@ -799,7 +816,6 @@ def test_live_time_filter_checks_echo_before_classifying_empty_results():
 
 class FakeHTTPError(live.urllib.error.HTTPError):
     def __init__(self, code, body):
-        import io
         super().__init__("https://serpapi.com/search.json", code, "error", {}, io.BytesIO(body))
 
 
@@ -816,21 +832,25 @@ class FakeResponse:
         return b'{"organic_results": []}'
 
 
-@pytest.mark.parametrize("body", [b'{"error": "Your account has run out of searches."}', b'{"error": ""}', b"not json"])
-def test_live_fetch_does_not_retry_429(monkeypatch, body):
-    opens, sleeps = [], []
-
-    def open_url(request, timeout):
-        opens.append(request)
-        raise FakeHTTPError(429, body)
-
+@pytest.mark.parametrize("status,body", [
+    (400, b'{"error": "Invalid parameter."}'),
+    (401, b"not json"),
+    (403, b"{}"),
+    (429, b'{"error": "Your account has run out of searches."}'),
+    (429, b'{"error": ""}'),
+    (429, b"not json"),
+])
+def test_live_check_does_not_retry_client_errors(monkeypatch, status, body):
+    open_url = Mock(side_effect=FakeHTTPError(status, body))
+    sleeps = []
     monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
     monkeypatch.setattr(live.time, "sleep", sleeps.append)
-    with pytest.raises(RuntimeError, match="HTTP 429") as raised:
-        live.fetch({"engine": "google_light", "q": "coffee"}, "test-key")
+    check = live.Check("client", {"engine": "google_light", "q": "coffee"}, ())
+    _, error = live.run_check(check, "test-key")
+    assert f"HTTP {status}" in error
     if b"run out" in body:
-        assert "run out of searches" in str(raised.value)
-    assert len(opens) == 1
+        assert "run out of searches" in error and "not retried" in error
+    assert open_url.call_count == 1
     assert sleeps == []
 
 
@@ -838,21 +858,32 @@ def test_live_fetch_does_not_retry_429(monkeypatch, body):
     FakeHTTPError(503, b"{}"),
     ConnectionResetError(),
     http.client.IncompleteRead(b"{"),
+    io.BytesIO(b'{"organic_results":'),
 ])
-def test_live_fetch_retries_transient_failure_once(monkeypatch, failure):
-    opens, sleeps = [], []
-
-    def open_url(request, timeout):
-        opens.append(request)
-        if len(opens) == 1:
-            raise failure
-        return FakeResponse()
-
+def test_live_check_retries_transient_failure_without_cache(monkeypatch, failure):
+    open_url = Mock(side_effect=[failure, io.BytesIO(b'{"organic_results": [{"title": "Recovered"}]}')])
+    sleeps = []
     monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
     monkeypatch.setattr(live.time, "sleep", sleeps.append)
-    assert live.fetch({"engine": "google_light", "q": "coffee"}, "test-key") == {"organic_results": []}
-    assert len(opens) == 2
-    assert len(sleeps) == 1
+    check = live.Check("retry", {"engine": "google_light", "q": "coffee"}, ("organic_results[].title",))
+    assert live.run_check(check, "test-key") == ("retry", None)
+    first, retry = open_url.call_args_list
+    assert "no_cache" not in first.args[0].full_url
+    assert "no_cache=true" in retry.args[0].full_url
+    assert sleeps == [2]
+
+
+def test_live_validation_and_http_failures_share_one_retry(monkeypatch):
+    open_url = Mock(side_effect=[
+        io.BytesIO(b"""{"error": "Google hasn't returned any results."}"""),
+        FakeHTTPError(503, b'{"error": "Unavailable"}'),
+        io.BytesIO(b'{"organic_results": [{"title": "Too late"}]}'),
+    ])
+    monkeypatch.setattr(live.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(live.time, "sleep", lambda delay: None)
+    check = live.Check("retry", {"engine": "google_light", "q": "coffee"}, ("organic_results[].title",))
+    assert live.run_check(check, "test-key") == ("retry", "HTTP 503: Unavailable")
+    assert open_url.call_count == 2
 
 
 @pytest.mark.parametrize("failure", [FakeHTTPError(500, b""), ConnectionResetError()])
@@ -940,6 +971,7 @@ def test_live_errors_do_not_disclose_credentials(monkeypatch, raises):
             raise RuntimeError(f"request failed: {key}")
         return {"error": f"upstream echoed {key}"}
     monkeypatch.setattr(live, "fetch", fetch)
+    monkeypatch.setattr(live.time, "sleep", lambda delay: None)
     _, error = live.run_check(live.Check("redaction", {}, ()), "fake-key-for-test")
     assert "fake-key-for-test" not in error
     assert "[REDACTED]" in error
